@@ -39,6 +39,16 @@ async function collectSnapshot(admin: {
   return { tables, counts };
 }
 
+/** Reports whether admin accounts already exist (no data exposed). */
+export const adminsExist = createServerFn({ method: "GET" }).handler(async () => {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { count, error } = await supabaseAdmin
+    .from("profiles")
+    .select("id", { count: "exact", head: true });
+  if (error) throw new Error(error.message);
+  return { exists: (count ?? 0) > 0 };
+});
+
 /** Creates the two admin accounts. Only allowed while no accounts exist yet. */
 export const setupAdmins = createServerFn({ method: "POST" })
   .inputValidator(
