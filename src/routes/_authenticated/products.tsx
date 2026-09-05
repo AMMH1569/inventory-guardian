@@ -352,42 +352,21 @@ function ProductsPage() {
           <p className="mt-1 text-xs text-muted-foreground">
             {(refs.data?.categories ?? []).map((c) => c.name).join(", ") || "None yet"}
           </p>
-          <div className="mt-3 flex gap-2">
-            <Input
-              placeholder="New category"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-            />
-            <Button
-              variant="outline"
-              disabled={!newCategory.trim()}
-              onClick={() => addRef.mutate({ table: "categories", name: newCategory })}
-            >
-              Add
-            </Button>
-          </div>
+          <Button asChild variant="outline" size="sm" className="mt-3">
+            <Link to="/categories">Manage categories</Link>
+          </Button>
         </div>
         <div className="panel p-4">
           <h2 className="text-sm font-semibold">Brands</h2>
           <p className="mt-1 text-xs text-muted-foreground">
             {(refs.data?.brands ?? []).map((b) => b.name).join(", ") || "None yet"}
           </p>
-          <div className="mt-3 flex gap-2">
-            <Input
-              placeholder="New brand"
-              value={newBrand}
-              onChange={(e) => setNewBrand(e.target.value)}
-            />
-            <Button
-              variant="outline"
-              disabled={!newBrand.trim()}
-              onClick={() => addRef.mutate({ table: "brands", name: newBrand })}
-            >
-              Add
-            </Button>
-          </div>
+          <Button asChild variant="outline" size="sm" className="mt-3">
+            <Link to="/brands">Manage brands</Link>
+          </Button>
         </div>
       </div>
+
 
       <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
