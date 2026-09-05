@@ -14,16 +14,523 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      audit_logs: {
+        Row: {
+          action: string
+          actor_email: string | null
+          actor_id: string | null
+          created_at: string
+          details: Json
+          entity: string
+          entity_id: string | null
+          id: string
+        }
+        Insert: {
+          action: string
+          actor_email?: string | null
+          actor_id?: string | null
+          created_at?: string
+          details?: Json
+          entity: string
+          entity_id?: string | null
+          id?: string
+        }
+        Update: {
+          action?: string
+          actor_email?: string | null
+          actor_id?: string | null
+          created_at?: string
+          details?: Json
+          entity?: string
+          entity_id?: string | null
+          id?: string
+        }
+        Relationships: []
+      }
+      backups: {
+        Row: {
+          backup_type: string
+          created_at: string
+          created_by: string | null
+          created_by_email: string | null
+          error_message: string | null
+          id: string
+          record_counts: Json
+          size_bytes: number
+          snapshot: Json | null
+          status: string
+          total_records: number
+          version: string
+        }
+        Insert: {
+          backup_type?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_email?: string | null
+          error_message?: string | null
+          id?: string
+          record_counts?: Json
+          size_bytes?: number
+          snapshot?: Json | null
+          status?: string
+          total_records?: number
+          version?: string
+        }
+        Update: {
+          backup_type?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_email?: string | null
+          error_message?: string | null
+          id?: string
+          record_counts?: Json
+          size_bytes?: number
+          snapshot?: Json | null
+          status?: string
+          total_records?: number
+          version?: string
+        }
+        Relationships: []
+      }
+      brands: {
+        Row: {
+          archived_at: string | null
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          name: string
+          updated_at: string
+        }
+        Insert: {
+          archived_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          archived_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      categories: {
+        Row: {
+          archived_at: string | null
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          name: string
+          updated_at: string
+        }
+        Insert: {
+          archived_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          archived_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      products: {
+        Row: {
+          archived_at: string | null
+          brand_id: string | null
+          category_id: string | null
+          cost_amount: number | null
+          cost_currency: string | null
+          created_at: string
+          created_by: string | null
+          current_stock: number
+          id: string
+          image_url: string | null
+          min_stock: number
+          name: string
+          note: string | null
+          sku: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          archived_at?: string | null
+          brand_id?: string | null
+          category_id?: string | null
+          cost_amount?: number | null
+          cost_currency?: string | null
+          created_at?: string
+          created_by?: string | null
+          current_stock?: number
+          id?: string
+          image_url?: string | null
+          min_stock?: number
+          name: string
+          note?: string | null
+          sku: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          archived_at?: string | null
+          brand_id?: string | null
+          category_id?: string | null
+          cost_amount?: number | null
+          cost_currency?: string | null
+          created_at?: string
+          created_by?: string | null
+          current_stock?: number
+          id?: string
+          image_url?: string | null
+          min_stock?: number
+          name?: string
+          note?: string | null
+          sku?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "products_brand_id_fkey"
+            columns: ["brand_id"]
+            isOneToOne: false
+            referencedRelation: "brands"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "products_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          created_at: string
+          email: string
+          full_name: string
+          id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          email: string
+          full_name?: string
+          id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          full_name?: string
+          id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      restore_events: {
+        Row: {
+          backup_id: string | null
+          created_at: string
+          id: string
+          mode: string
+          performed_by: string | null
+          performed_by_email: string | null
+          status: string
+          summary: Json
+        }
+        Insert: {
+          backup_id?: string | null
+          created_at?: string
+          id?: string
+          mode?: string
+          performed_by?: string | null
+          performed_by_email?: string | null
+          status?: string
+          summary?: Json
+        }
+        Update: {
+          backup_id?: string | null
+          created_at?: string
+          id?: string
+          mode?: string
+          performed_by?: string | null
+          performed_by_email?: string | null
+          status?: string
+          summary?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "restore_events_backup_id_fkey"
+            columns: ["backup_id"]
+            isOneToOne: false
+            referencedRelation: "backups"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shops: {
+        Row: {
+          address: string | null
+          archived_at: string | null
+          contact: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          note: string | null
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          archived_at?: string | null
+          contact?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          note?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          archived_at?: string | null
+          contact?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          note?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      stock_movements: {
+        Row: {
+          amount: number | null
+          carry_fee: number
+          carry_fee_currency: string | null
+          carry_fee_note: string | null
+          created_at: string
+          created_by: string | null
+          currency: string
+          deleted_at: string | null
+          deleted_by: string | null
+          direction: string
+          id: string
+          movement_date: string
+          note: string | null
+          order_fee: number
+          order_fee_currency: string | null
+          order_fee_note: string | null
+          payment_status: string | null
+          product_id: string
+          quantity: number
+          shop_id: string | null
+          supplier: string | null
+          unit_price: number | null
+          updated_at: string
+        }
+        Insert: {
+          amount?: number | null
+          carry_fee?: number
+          carry_fee_currency?: string | null
+          carry_fee_note?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
+          direction: string
+          id?: string
+          movement_date?: string
+          note?: string | null
+          order_fee?: number
+          order_fee_currency?: string | null
+          order_fee_note?: string | null
+          payment_status?: string | null
+          product_id: string
+          quantity: number
+          shop_id?: string | null
+          supplier?: string | null
+          unit_price?: number | null
+          updated_at?: string
+        }
+        Update: {
+          amount?: number | null
+          carry_fee?: number
+          carry_fee_currency?: string | null
+          carry_fee_note?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
+          direction?: string
+          id?: string
+          movement_date?: string
+          note?: string | null
+          order_fee?: number
+          order_fee_currency?: string | null
+          order_fee_note?: string | null
+          payment_status?: string | null
+          product_id?: string
+          quantity?: number
+          shop_id?: string | null
+          supplier?: string | null
+          unit_price?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stock_movements_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_movements_shop_id_fkey"
+            columns: ["shop_id"]
+            isOneToOne: false
+            referencedRelation: "shops"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      system_settings: {
+        Row: {
+          key: string
+          updated_at: string
+          updated_by: string | null
+          value: Json
+        }
+        Insert: {
+          key: string
+          updated_at?: string
+          updated_by?: string | null
+          value: Json
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          updated_by?: string | null
+          value?: Json
+        }
+        Relationships: []
+      }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
+      recalc_product_stock: {
+        Args: { _product_id: string }
+        Returns: undefined
+      }
+      record_stock_movement: {
+        Args: {
+          _allow_negative?: boolean
+          _carry_fee: number
+          _carry_fee_currency: string
+          _carry_fee_note: string
+          _currency: string
+          _direction: string
+          _movement_date: string
+          _note: string
+          _order_fee: number
+          _order_fee_currency: string
+          _order_fee_note: string
+          _payment_status: string
+          _product_id: string
+          _quantity: number
+          _shop_id: string
+          _supplier: string
+          _unit_price: number
+        }
+        Returns: {
+          amount: number | null
+          carry_fee: number
+          carry_fee_currency: string | null
+          carry_fee_note: string | null
+          created_at: string
+          created_by: string | null
+          currency: string
+          deleted_at: string | null
+          deleted_by: string | null
+          direction: string
+          id: string
+          movement_date: string
+          note: string | null
+          order_fee: number
+          order_fee_currency: string | null
+          order_fee_note: string | null
+          payment_status: string | null
+          product_id: string
+          quantity: number
+          shop_id: string | null
+          supplier: string | null
+          unit_price: number | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "stock_movements"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin" | "staff"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +657,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin", "staff"],
+    },
   },
 } as const
