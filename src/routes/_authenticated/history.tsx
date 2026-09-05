@@ -50,14 +50,22 @@ function HistoryPage() {
   const movements = useQuery({
     queryKey: ["history"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("stock_movements")
-        .select("*, products(name, sku), shops(name), profiles:created_by(email, full_name)")
-        .order("movement_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(2000);
-      if (error) throw error;
-      return data;
+      const [movementsRes, profilesRes] = await Promise.all([
+        supabase
+          .from("stock_movements")
+          .select("*, products(name, sku), shops(name)")
+          .order("movement_date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .limit(2000),
+        supabase.from("profiles").select("id, email, full_name"),
+      ]);
+      if (movementsRes.error) throw movementsRes.error;
+      if (profilesRes.error) throw profilesRes.error;
+      const byId = new Map((profilesRes.data ?? []).map((p) => [p.id, p]));
+      return (movementsRes.data ?? []).map((m) => ({
+        ...m,
+        profiles: m.created_by ? (byId.get(m.created_by) ?? null) : null,
+      }));
     },
   });
 
