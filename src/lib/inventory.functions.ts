@@ -16,6 +16,13 @@ export const APP_VERSION = "1.0.0";
 
 type AnyRow = Record<string, unknown>;
 
+// Snapshots are dynamic JSON blobs and tables are addressed by name, so a
+// loosely-typed handle is used for those specific calls.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type LooseDb = { from: (table: string) => any };
+const asJson = (value: unknown) => JSON.parse(JSON.stringify(value)) as any;
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
 async function collectSnapshot(admin: {
   from: (t: string) => {
     select: (c: string) => Promise<{ data: AnyRow[] | null; error: { message: string } | null }>;
@@ -98,7 +105,7 @@ export const createBackup = createServerFn({ method: "POST" })
           version: APP_VERSION,
           record_counts: counts,
           total_records: total,
-          snapshot,
+          snapshot: asJson(snapshot),
           size_bytes: size,
           created_by: context.userId,
           created_by_email: email,
@@ -261,7 +268,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
     const summary: Record<string, { in_backup: number; currently: number; restored?: number }> = {};
 
     for (const table of restoreTables) {
-      const { count } = await supabaseAdmin
+      const { count } = await (supabaseAdmin as unknown as LooseDb)
         .from(table)
         .select("id", { count: "exact", head: true });
       summary[table] = {
@@ -279,7 +286,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
         version: APP_VERSION,
         record_counts: counts,
         total_records: Object.values(counts).reduce((a, b) => a + b, 0),
-        snapshot: { version: APP_VERSION, created_at: new Date().toISOString(), counts, tables },
+        snapshot: asJson({ version: APP_VERSION, created_at: new Date().toISOString(), counts, tables }),
         size_bytes: JSON.stringify(tables).length,
         created_by: context.userId,
         created_by_email: email,
@@ -288,9 +295,9 @@ export const restoreBackup = createServerFn({ method: "POST" })
       for (const table of restoreTables) {
         const rows = snapshot.tables[table] ?? [];
         if (rows.length === 0) continue;
-        const { error: upsertError } = await supabaseAdmin
+        const { error: upsertError } = await (supabaseAdmin as unknown as LooseDb)
           .from(table)
-          .upsert(rows as never, { onConflict: "id" });
+          .upsert(rows, { onConflict: "id" });
         if (upsertError) throw new Error(`Restore failed on ${table}: ${upsertError.message}`);
         summary[table]!.restored = rows.length;
       }

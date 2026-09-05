@@ -32,7 +32,7 @@ export const Route = createFileRoute("/api/public/hooks/auto-backup")({
             version: APP_VERSION,
             record_counts: counts,
             total_records: total,
-            snapshot,
+            snapshot: JSON.parse(JSON.stringify(snapshot)),
             size_bytes: JSON.stringify(snapshot).length,
             created_by_email: "system (scheduled)",
           });
