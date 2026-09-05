@@ -1,8 +1,19 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Archive, Image as ImageIcon, Pencil, Plus, Search, Undo2, Upload, X } from "lucide-react";
+import {
+  Archive,
+  Image as ImageIcon,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Undo2,
+  Upload,
+  X,
+} from "lucide-react";
+
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -88,8 +99,8 @@ function ProductsPage() {
   const [sort, setSort] = useState("name");
   const [form, setForm] = useState<FormState | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Product | null>(null);
-  const [newCategory, setNewCategory] = useState("");
-  const [newBrand, setNewBrand] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+
 
   const productsQuery = useQuery({
     queryKey: ["products"],
@@ -175,22 +186,21 @@ function ProductsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const addRef = useMutation({
-    mutationFn: async ({ table, name }: { table: "categories" | "brands"; name: string }) => {
-      const { data: user } = await supabase.auth.getUser();
-      const { error } = await supabase
-        .from(table)
-        .insert({ name: name.trim(), created_by: user.user?.id ?? null });
+  const remove = useMutation({
+    mutationFn: async (product: Product) => {
+      const { error } = await supabase.from("products").delete().eq("id", product.id);
       if (error) throw error;
+      await logAudit("PRODUCT_DELETED", "products", product.id, { name: product.name });
     },
     onSuccess: () => {
-      setNewCategory("");
-      setNewBrand("");
-      toast.success("Saved");
-      qc.invalidateQueries({ queryKey: ["refs"] });
+      toast.success("Product deleted");
+      setDeleteTarget(null);
+      qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
 
   const rows = useMemo(() => {
     const list = (productsQuery.data ?? []).filter((p) =>
@@ -331,6 +341,15 @@ function ProductsPage() {
                     >
                       {p.archived_at ? <Undo2 className="size-4" /> : <Archive className="size-4" />}
                     </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => setDeleteTarget(p as unknown as Product)}
+                      aria-label="Delete product"
+                    >
+                      <Trash2 className="size-4 text-destructive" />
+                    </Button>
+
                   </div>
                 </TableCell>
               </TableRow>
@@ -352,42 +371,21 @@ function ProductsPage() {
           <p className="mt-1 text-xs text-muted-foreground">
             {(refs.data?.categories ?? []).map((c) => c.name).join(", ") || "None yet"}
           </p>
-          <div className="mt-3 flex gap-2">
-            <Input
-              placeholder="New category"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-            />
-            <Button
-              variant="outline"
-              disabled={!newCategory.trim()}
-              onClick={() => addRef.mutate({ table: "categories", name: newCategory })}
-            >
-              Add
-            </Button>
-          </div>
+          <Button asChild variant="outline" size="sm" className="mt-3">
+            <Link to="/categories">Manage categories</Link>
+          </Button>
         </div>
         <div className="panel p-4">
           <h2 className="text-sm font-semibold">Brands</h2>
           <p className="mt-1 text-xs text-muted-foreground">
             {(refs.data?.brands ?? []).map((b) => b.name).join(", ") || "None yet"}
           </p>
-          <div className="mt-3 flex gap-2">
-            <Input
-              placeholder="New brand"
-              value={newBrand}
-              onChange={(e) => setNewBrand(e.target.value)}
-            />
-            <Button
-              variant="outline"
-              disabled={!newBrand.trim()}
-              onClick={() => addRef.mutate({ table: "brands", name: newBrand })}
-            >
-              Add
-            </Button>
-          </div>
+          <Button asChild variant="outline" size="sm" className="mt-3">
+            <Link to="/brands">Manage brands</Link>
+          </Button>
         </div>
       </div>
+
 
       <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
@@ -563,6 +561,28 @@ function ProductsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={(o) => !o && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{deleteTarget?.name}” permanently?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This cannot be undone. Products that already have stock records cannot be deleted —
+              archive those instead so your history stays complete.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => deleteTarget && remove.mutate(deleteTarget)}
+              disabled={remove.isPending}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
     </>
   );
 }

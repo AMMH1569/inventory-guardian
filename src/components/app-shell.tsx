@@ -5,6 +5,9 @@ import {
   Boxes,
   LayoutDashboard,
   Package,
+  Tag,
+  Tags,
+
   Warehouse,
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -24,6 +27,9 @@ import { cn } from "@/lib/utils";
 const NAV = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/products", label: "Products", icon: Package },
+  { to: "/categories", label: "Categories", icon: Tags },
+  { to: "/brands", label: "Brands", icon: Tag },
+
   { to: "/inventory", label: "Inventory", icon: Warehouse },
   { to: "/stock-in", label: "Stock In", icon: ArrowDownToLine },
   { to: "/stock-out", label: "Stock Out", icon: ArrowUpFromLine },
