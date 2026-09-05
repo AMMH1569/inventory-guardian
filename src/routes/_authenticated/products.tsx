@@ -140,7 +140,7 @@ function ProductsPage() {
         const { data: user } = await supabase.auth.getUser();
         const { data, error } = await supabase
           .from("products")
-          .insert({ ...payload, created_by: user.user?.id })
+          .insert({ ...payload, created_by: user.user?.id ?? null })
           .select("id")
           .single();
         if (error) throw error;
@@ -180,7 +180,7 @@ function ProductsPage() {
       const { data: user } = await supabase.auth.getUser();
       const { error } = await supabase
         .from(table)
-        .insert({ name: name.trim(), created_by: user.user?.id });
+        .insert({ name: name.trim(), created_by: user.user?.id ?? null });
       if (error) throw error;
     },
     onSuccess: () => {
