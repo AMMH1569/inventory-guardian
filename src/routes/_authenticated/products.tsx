@@ -266,8 +266,6 @@ function ProductsPage() {
                 </TableCell>
 
                 <TableCell className="text-muted-foreground">{p.sku}</TableCell>
-                <TableCell>{p.categories?.name ?? "—"}</TableCell>
-                <TableCell>{p.brands?.name ?? "—"}</TableCell>
                 <TableCell className="text-right font-medium">{p.current_stock}</TableCell>
                 <TableCell className="text-right text-muted-foreground">{p.min_stock}</TableCell>
                 <TableCell>
@@ -292,8 +290,6 @@ function ProductsPage() {
                           id: p.id,
                           name: p.name,
                           sku: p.sku,
-                          category_id: p.category_id ?? NONE,
-                          brand_id: p.brand_id ?? NONE,
                           image_url: p.image_url ?? "",
                           min_stock: String(p.min_stock),
                           cost_amount: p.cost_amount ? String(p.cost_amount) : "",
@@ -338,28 +334,6 @@ function ProductsPage() {
         </Table>
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <div className="panel p-4">
-          <h2 className="text-sm font-semibold">Categories</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {(refs.data?.categories ?? []).map((c) => c.name).join(", ") || "None yet"}
-          </p>
-          <Button asChild variant="outline" size="sm" className="mt-3">
-            <Link to="/categories">Manage categories</Link>
-          </Button>
-        </div>
-        <div className="panel p-4">
-          <h2 className="text-sm font-semibold">Brands</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {(refs.data?.brands ?? []).map((b) => b.name).join(", ") || "None yet"}
-          </p>
-          <Button asChild variant="outline" size="sm" className="mt-3">
-            <Link to="/brands">Manage brands</Link>
-          </Button>
-        </div>
-      </div>
-
-
       <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
@@ -392,44 +366,6 @@ function ProductsPage() {
                     value={form.sku}
                     onChange={(e) => setForm({ ...form, sku: e.target.value })}
                   />
-                </div>
-                <div className="space-y-2">
-                  <Label>Category</Label>
-                  <Select
-                    value={form.category_id}
-                    onValueChange={(v) => setForm({ ...form, category_id: v })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="None" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NONE}>None</SelectItem>
-                      {(refs.data?.categories ?? []).map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {c.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Brand</Label>
-                  <Select
-                    value={form.brand_id}
-                    onValueChange={(v) => setForm({ ...form, brand_id: v })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="None" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NONE}>None</SelectItem>
-                      {(refs.data?.brands ?? []).map((b) => (
-                        <SelectItem key={b.id} value={b.id}>
-                          {b.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
                 </div>
                 <div className="space-y-2">
                   <Label>Minimum stock level</Label>
