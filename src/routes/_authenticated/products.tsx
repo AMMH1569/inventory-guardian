@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Archive, Pencil, Plus, Search, Undo2 } from "lucide-react";
+import { Archive, Image as ImageIcon, Pencil, Plus, Search, Undo2, Upload, X } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -275,7 +275,13 @@ function ProductsPage() {
           <TableBody>
             {rows.map((p) => (
               <TableRow key={p.id} className={p.archived_at ? "opacity-60" : ""}>
-                <TableCell className="font-medium">{p.name}</TableCell>
+                <TableCell className="font-medium">
+                  <div className="flex items-center gap-2">
+                    <Thumb value={p.image_url ?? ""} />
+                    {p.name}
+                  </div>
+                </TableCell>
+
                 <TableCell className="text-muted-foreground">{p.sku}</TableCell>
                 <TableCell>{p.categories?.name ?? "—"}</TableCell>
                 <TableCell>{p.brands?.name ?? "—"}</TableCell>
@@ -505,13 +511,13 @@ function ProductsPage() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>Image URL</Label>
-                <Input
+                <Label>Product photo</Label>
+                <ImagePicker
                   value={form.image_url}
-                  onChange={(e) => setForm({ ...form, image_url: e.target.value })}
-                  placeholder="https://…"
+                  onChange={(v) => setForm({ ...form, image_url: v })}
                 />
               </div>
+
               <div className="space-y-2">
                 <Label>Notes</Label>
                 <Textarea
@@ -558,5 +564,119 @@ function ProductsPage() {
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+function useImageSrc(value: string) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    if (!value) {
+      setSrc(null);
+      return;
+    }
+    if (/^https?:\/\//.test(value)) {
+      setSrc(value);
+      return;
+    }
+    supabase.storage
+      .from("product-images")
+      .createSignedUrl(value, 3600)
+      .then(({ data }) => {
+        if (active) setSrc(data?.signedUrl ?? null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [value]);
+  return src;
+}
+
+function ImagePicker({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [uploading, setUploading] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const src = useImageSrc(value);
+
+  const pick = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please choose an image file");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Image must be smaller than 5 MB");
+      return;
+    }
+    setUploading(true);
+    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+    const path = `${crypto.randomUUID()}.${ext}`;
+    const { error } = await supabase.storage
+      .from("product-images")
+      .upload(path, file, { contentType: file.type, upsert: false });
+    setUploading(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    onChange(path);
+    toast.success("Photo uploaded");
+  };
+
+  return (
+    <div className="flex items-center gap-3">
+      <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
+        {src ? (
+          <img src={src} alt="Product preview" className="size-full object-cover" />
+        ) : (
+          <ImageIcon className="size-6 text-muted-foreground" />
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void pick(file);
+          }}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={uploading}
+          onClick={() => inputRef.current?.click()}
+        >
+          <Upload className="size-4" />
+          {uploading ? "Uploading…" : value ? "Change photo" : "Choose from device"}
+        </Button>
+        {value ? (
+          <Button type="button" variant="ghost" size="sm" onClick={() => onChange("")}>
+            <X className="size-4" /> Remove
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function Thumb({ value }: { value: string }) {
+  const src = useImageSrc(value);
+  return (
+    <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded border bg-muted">
+      {src ? (
+        <img src={src} alt="" className="size-full object-cover" />
+      ) : (
+        <ImageIcon className="size-3.5 text-muted-foreground" />
+      )}
+    </span>
   );
 }
