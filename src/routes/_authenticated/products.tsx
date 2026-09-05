@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -54,7 +54,7 @@ export const Route = createFileRoute("/_authenticated/products")({
   head: () => ({
     meta: [
       { title: "Products — Inventory Management System" },
-      { name: "description", content: "Add, edit and archive products, brands and categories." },
+      { name: "description", content: "Add, edit and archive products." },
       { property: "og:title", content: "Products — Inventory Management System" },
       { property: "og:description", content: "Add, edit and archive products." },
       { name: "robots", content: "noindex" },
@@ -69,8 +69,6 @@ type FormState = {
   id?: string;
   name: string;
   sku: string;
-  category_id: string;
-  brand_id: string;
   image_url: string;
   min_stock: string;
   cost_amount: string;
@@ -82,8 +80,6 @@ type FormState = {
 const emptyForm: FormState = {
   name: "",
   sku: "",
-  category_id: NONE,
-  brand_id: NONE,
   image_url: "",
   min_stock: "0",
   cost_amount: "",
@@ -105,25 +101,9 @@ function ProductsPage() {
   const productsQuery = useQuery({
     queryKey: ["products"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("products")
-        .select("*, categories(name), brands(name)")
-        .order("name");
+      const { data, error } = await supabase.from("products").select("*").order("name");
       if (error) throw error;
       return data;
-    },
-  });
-
-  const refs = useQuery({
-    queryKey: ["refs"],
-    queryFn: async () => {
-      const [cats, brands] = await Promise.all([
-        supabase.from("categories").select("id, name, archived_at").order("name"),
-        supabase.from("brands").select("id, name, archived_at").order("name"),
-      ]);
-      if (cats.error) throw cats.error;
-      if (brands.error) throw brands.error;
-      return { categories: cats.data ?? [], brands: brands.data ?? [] };
     },
   });
 
@@ -132,8 +112,6 @@ function ProductsPage() {
       const payload = {
         name: values.name.trim(),
         sku: values.sku.trim(),
-        category_id: values.category_id === NONE ? null : values.category_id,
-        brand_id: values.brand_id === NONE ? null : values.brand_id,
         image_url: values.image_url.trim() || null,
         min_stock: Number(values.min_stock) || 0,
         cost_amount: values.cost_amount ? Number(values.cost_amount) : null,
@@ -210,10 +188,7 @@ function ProductsPage() {
     const filtered = q
       ? list.filter(
           (p) =>
-            p.name.toLowerCase().includes(q) ||
-            p.sku.toLowerCase().includes(q) ||
-            (p.categories?.name ?? "").toLowerCase().includes(q) ||
-            (p.brands?.name ?? "").toLowerCase().includes(q),
+            p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q),
         )
       : list;
     return [...filtered].sort((a, b) => {
@@ -243,7 +218,7 @@ function ProductsPage() {
             <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
             <Input
               className="pl-8"
-              placeholder="Name, SKU, brand or category"
+              placeholder="Name or SKU"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -273,8 +248,6 @@ function ProductsPage() {
             <TableRow>
               <TableHead>Product</TableHead>
               <TableHead>SKU</TableHead>
-              <TableHead>Category</TableHead>
-              <TableHead>Brand</TableHead>
               <TableHead className="text-right">Stock</TableHead>
               <TableHead className="text-right">Min</TableHead>
               <TableHead>Status</TableHead>
@@ -293,8 +266,6 @@ function ProductsPage() {
                 </TableCell>
 
                 <TableCell className="text-muted-foreground">{p.sku}</TableCell>
-                <TableCell>{p.categories?.name ?? "—"}</TableCell>
-                <TableCell>{p.brands?.name ?? "—"}</TableCell>
                 <TableCell className="text-right font-medium">{p.current_stock}</TableCell>
                 <TableCell className="text-right text-muted-foreground">{p.min_stock}</TableCell>
                 <TableCell>
@@ -319,8 +290,6 @@ function ProductsPage() {
                           id: p.id,
                           name: p.name,
                           sku: p.sku,
-                          category_id: p.category_id ?? NONE,
-                          brand_id: p.brand_id ?? NONE,
                           image_url: p.image_url ?? "",
                           min_stock: String(p.min_stock),
                           cost_amount: p.cost_amount ? String(p.cost_amount) : "",
@@ -356,7 +325,7 @@ function ProductsPage() {
             ))}
             {rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                   No products found.
                 </TableCell>
               </TableRow>
@@ -364,28 +333,6 @@ function ProductsPage() {
           </TableBody>
         </Table>
       </div>
-
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <div className="panel p-4">
-          <h2 className="text-sm font-semibold">Categories</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {(refs.data?.categories ?? []).map((c) => c.name).join(", ") || "None yet"}
-          </p>
-          <Button asChild variant="outline" size="sm" className="mt-3">
-            <Link to="/categories">Manage categories</Link>
-          </Button>
-        </div>
-        <div className="panel p-4">
-          <h2 className="text-sm font-semibold">Brands</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {(refs.data?.brands ?? []).map((b) => b.name).join(", ") || "None yet"}
-          </p>
-          <Button asChild variant="outline" size="sm" className="mt-3">
-            <Link to="/brands">Manage brands</Link>
-          </Button>
-        </div>
-      </div>
-
 
       <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
@@ -419,44 +366,6 @@ function ProductsPage() {
                     value={form.sku}
                     onChange={(e) => setForm({ ...form, sku: e.target.value })}
                   />
-                </div>
-                <div className="space-y-2">
-                  <Label>Category</Label>
-                  <Select
-                    value={form.category_id}
-                    onValueChange={(v) => setForm({ ...form, category_id: v })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="None" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NONE}>None</SelectItem>
-                      {(refs.data?.categories ?? []).map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {c.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Brand</Label>
-                  <Select
-                    value={form.brand_id}
-                    onValueChange={(v) => setForm({ ...form, brand_id: v })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="None" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NONE}>None</SelectItem>
-                      {(refs.data?.brands ?? []).map((b) => (
-                        <SelectItem key={b.id} value={b.id}>
-                          {b.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
                 </div>
                 <div className="space-y-2">
                   <Label>Minimum stock level</Label>
