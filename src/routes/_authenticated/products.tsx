@@ -99,8 +99,8 @@ function ProductsPage() {
   const [sort, setSort] = useState("name");
   const [form, setForm] = useState<FormState | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Product | null>(null);
-  const [newCategory, setNewCategory] = useState("");
-  const [newBrand, setNewBrand] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+
 
   const productsQuery = useQuery({
     queryKey: ["products"],
@@ -186,22 +186,21 @@ function ProductsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const addRef = useMutation({
-    mutationFn: async ({ table, name }: { table: "categories" | "brands"; name: string }) => {
-      const { data: user } = await supabase.auth.getUser();
-      const { error } = await supabase
-        .from(table)
-        .insert({ name: name.trim(), created_by: user.user?.id ?? null });
+  const remove = useMutation({
+    mutationFn: async (product: Product) => {
+      const { error } = await supabase.from("products").delete().eq("id", product.id);
       if (error) throw error;
+      await logAudit("PRODUCT_DELETED", "products", product.id, { name: product.name });
     },
     onSuccess: () => {
-      setNewCategory("");
-      setNewBrand("");
-      toast.success("Saved");
-      qc.invalidateQueries({ queryKey: ["refs"] });
+      toast.success("Product deleted");
+      setDeleteTarget(null);
+      qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
 
   const rows = useMemo(() => {
     const list = (productsQuery.data ?? []).filter((p) =>
@@ -342,6 +341,15 @@ function ProductsPage() {
                     >
                       {p.archived_at ? <Undo2 className="size-4" /> : <Archive className="size-4" />}
                     </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => setDeleteTarget(p as unknown as Product)}
+                      aria-label="Delete product"
+                    >
+                      <Trash2 className="size-4 text-destructive" />
+                    </Button>
+
                   </div>
                 </TableCell>
               </TableRow>
