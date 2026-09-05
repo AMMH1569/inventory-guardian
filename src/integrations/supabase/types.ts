@@ -528,6 +528,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      run_automatic_backup: { Args: never; Returns: undefined }
     }
     Enums: {
       app_role: "admin" | "staff"
