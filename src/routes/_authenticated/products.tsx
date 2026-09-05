@@ -667,3 +667,16 @@ function ImagePicker({
     </div>
   );
 }
+
+function Thumb({ value }: { value: string }) {
+  const src = useImageSrc(value);
+  return (
+    <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded border bg-muted">
+      {src ? (
+        <img src={src} alt="" className="size-full object-cover" />
+      ) : (
+        <ImageIcon className="size-3.5 text-muted-foreground" />
+      )}
+    </span>
+  );
+}
