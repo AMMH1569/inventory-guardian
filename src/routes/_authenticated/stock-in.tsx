@@ -108,7 +108,7 @@ function StockInPage() {
         _note: form.note || null,
         _movement_date: form.movement_date,
         _allow_negative: false,
-      });
+      } as never);
       if (error) throw error;
     },
     onSuccess: () => {
