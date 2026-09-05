@@ -1,0 +1,562 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { Archive, Pencil, Plus, Search, Undo2 } from "lucide-react";
+
+import { supabase } from "@/integrations/supabase/client";
+import { PageHeader } from "@/components/app-shell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CURRENCIES, formatDate, logAudit, type Product } from "@/lib/inventory";
+
+export const Route = createFileRoute("/_authenticated/products")({
+  head: () => ({
+    meta: [
+      { title: "Products — Inventory Management System" },
+      { name: "description", content: "Add, edit and archive products, brands and categories." },
+      { property: "og:title", content: "Products — Inventory Management System" },
+      { property: "og:description", content: "Add, edit and archive products." },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  component: ProductsPage,
+});
+
+const NONE = "__none__";
+
+type FormState = {
+  id?: string;
+  name: string;
+  sku: string;
+  category_id: string;
+  brand_id: string;
+  image_url: string;
+  min_stock: string;
+  cost_amount: string;
+  cost_currency: string;
+  note: string;
+  status: string;
+};
+
+const emptyForm: FormState = {
+  name: "",
+  sku: "",
+  category_id: NONE,
+  brand_id: NONE,
+  image_url: "",
+  min_stock: "0",
+  cost_amount: "",
+  cost_currency: "USD",
+  note: "",
+  status: "active",
+};
+
+function ProductsPage() {
+  const qc = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const [sort, setSort] = useState("name");
+  const [form, setForm] = useState<FormState | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<Product | null>(null);
+  const [newCategory, setNewCategory] = useState("");
+  const [newBrand, setNewBrand] = useState("");
+
+  const productsQuery = useQuery({
+    queryKey: ["products"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("products")
+        .select("*, categories(name), brands(name)")
+        .order("name");
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const refs = useQuery({
+    queryKey: ["refs"],
+    queryFn: async () => {
+      const [cats, brands] = await Promise.all([
+        supabase.from("categories").select("id, name, archived_at").order("name"),
+        supabase.from("brands").select("id, name, archived_at").order("name"),
+      ]);
+      if (cats.error) throw cats.error;
+      if (brands.error) throw brands.error;
+      return { categories: cats.data ?? [], brands: brands.data ?? [] };
+    },
+  });
+
+  const save = useMutation({
+    mutationFn: async (values: FormState) => {
+      const payload = {
+        name: values.name.trim(),
+        sku: values.sku.trim(),
+        category_id: values.category_id === NONE ? null : values.category_id,
+        brand_id: values.brand_id === NONE ? null : values.brand_id,
+        image_url: values.image_url.trim() || null,
+        min_stock: Number(values.min_stock) || 0,
+        cost_amount: values.cost_amount ? Number(values.cost_amount) : null,
+        cost_currency: values.cost_amount ? values.cost_currency : null,
+        note: values.note.trim() || null,
+        status: values.status,
+      };
+      if (!payload.name || !payload.sku) throw new Error("Name and SKU are required");
+      if (payload.min_stock < 0) throw new Error("Minimum stock cannot be negative");
+      if (values.id) {
+        const { error } = await supabase.from("products").update(payload).eq("id", values.id);
+        if (error) throw error;
+        await logAudit("PRODUCT_UPDATED", "products", values.id, { name: payload.name });
+      } else {
+        const { data: user } = await supabase.auth.getUser();
+        const { data, error } = await supabase
+          .from("products")
+          .insert({ ...payload, created_by: user.user?.id ?? null })
+          .select("id")
+          .single();
+        if (error) throw error;
+        await logAudit("PRODUCT_CREATED", "products", data.id, { name: payload.name });
+      }
+    },
+    onSuccess: () => {
+      toast.success("Product saved");
+      setForm(null);
+      qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const archive = useMutation({
+    mutationFn: async ({ product, restore }: { product: Product; restore: boolean }) => {
+      const { error } = await supabase
+        .from("products")
+        .update({ archived_at: restore ? null : new Date().toISOString() })
+        .eq("id", product.id);
+      if (error) throw error;
+      await logAudit(restore ? "PRODUCT_RESTORED" : "PRODUCT_ARCHIVED", "products", product.id, {
+        name: product.name,
+      });
+    },
+    onSuccess: () => {
+      toast.success("Product updated");
+      setArchiveTarget(null);
+      qc.invalidateQueries({ queryKey: ["products"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const addRef = useMutation({
+    mutationFn: async ({ table, name }: { table: "categories" | "brands"; name: string }) => {
+      const { data: user } = await supabase.auth.getUser();
+      const { error } = await supabase
+        .from(table)
+        .insert({ name: name.trim(), created_by: user.user?.id ?? null });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      setNewCategory("");
+      setNewBrand("");
+      toast.success("Saved");
+      qc.invalidateQueries({ queryKey: ["refs"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const rows = useMemo(() => {
+    const list = (productsQuery.data ?? []).filter((p) =>
+      showArchived ? true : !p.archived_at,
+    );
+    const q = search.trim().toLowerCase();
+    const filtered = q
+      ? list.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            p.sku.toLowerCase().includes(q) ||
+            (p.categories?.name ?? "").toLowerCase().includes(q) ||
+            (p.brands?.name ?? "").toLowerCase().includes(q),
+        )
+      : list;
+    return [...filtered].sort((a, b) => {
+      if (sort === "stock") return b.current_stock - a.current_stock;
+      if (sort === "updated")
+        return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+      return a.name.localeCompare(b.name);
+    });
+  }, [productsQuery.data, search, showArchived, sort]);
+
+  return (
+    <>
+      <PageHeader
+        title="Products"
+        description="Catalogue of every item you buy and sell. Archiving keeps all history intact."
+        actions={
+          <Button size="sm" onClick={() => setForm({ ...emptyForm })}>
+            <Plus className="size-4" /> Add product
+          </Button>
+        }
+      />
+
+      <div className="panel mb-4 flex flex-wrap items-end gap-3 p-4">
+        <div className="min-w-56 flex-1">
+          <Label className="mb-1.5 block text-xs">Search</Label>
+          <div className="relative">
+            <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+            <Input
+              className="pl-8"
+              placeholder="Name, SKU, brand or category"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+        <div>
+          <Label className="mb-1.5 block text-xs">Sort by</Label>
+          <Select value={sort} onValueChange={setSort}>
+            <SelectTrigger className="w-44">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="name">Name</SelectItem>
+              <SelectItem value="stock">Stock (high to low)</SelectItem>
+              <SelectItem value="updated">Recently updated</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setShowArchived((v) => !v)}>
+          {showArchived ? "Hide archived" : "Show archived"}
+        </Button>
+      </div>
+
+      <div className="panel overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Product</TableHead>
+              <TableHead>SKU</TableHead>
+              <TableHead>Category</TableHead>
+              <TableHead>Brand</TableHead>
+              <TableHead className="text-right">Stock</TableHead>
+              <TableHead className="text-right">Min</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Updated</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((p) => (
+              <TableRow key={p.id} className={p.archived_at ? "opacity-60" : ""}>
+                <TableCell className="font-medium">{p.name}</TableCell>
+                <TableCell className="text-muted-foreground">{p.sku}</TableCell>
+                <TableCell>{p.categories?.name ?? "—"}</TableCell>
+                <TableCell>{p.brands?.name ?? "—"}</TableCell>
+                <TableCell className="text-right font-medium">{p.current_stock}</TableCell>
+                <TableCell className="text-right text-muted-foreground">{p.min_stock}</TableCell>
+                <TableCell>
+                  {p.archived_at ? (
+                    <Badge variant="secondary">Archived</Badge>
+                  ) : p.current_stock <= 0 ? (
+                    <Badge variant="destructive">Out of stock</Badge>
+                  ) : p.current_stock <= p.min_stock ? (
+                    <Badge variant="outline">Low stock</Badge>
+                  ) : (
+                    <Badge>Active</Badge>
+                  )}
+                </TableCell>
+                <TableCell className="text-muted-foreground">{formatDate(p.updated_at)}</TableCell>
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-1">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() =>
+                        setForm({
+                          id: p.id,
+                          name: p.name,
+                          sku: p.sku,
+                          category_id: p.category_id ?? NONE,
+                          brand_id: p.brand_id ?? NONE,
+                          image_url: p.image_url ?? "",
+                          min_stock: String(p.min_stock),
+                          cost_amount: p.cost_amount ? String(p.cost_amount) : "",
+                          cost_currency: p.cost_currency ?? "USD",
+                          note: p.note ?? "",
+                          status: p.status,
+                        })
+                      }
+                      aria-label="Edit product"
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => setArchiveTarget(p as unknown as Product)}
+                      aria-label={p.archived_at ? "Restore product" : "Archive product"}
+                    >
+                      {p.archived_at ? <Undo2 className="size-4" /> : <Archive className="size-4" />}
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+            {rows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
+                  No products found.
+                </TableCell>
+              </TableRow>
+            ) : null}
+          </TableBody>
+        </Table>
+      </div>
+
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="panel p-4">
+          <h2 className="text-sm font-semibold">Categories</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {(refs.data?.categories ?? []).map((c) => c.name).join(", ") || "None yet"}
+          </p>
+          <div className="mt-3 flex gap-2">
+            <Input
+              placeholder="New category"
+              value={newCategory}
+              onChange={(e) => setNewCategory(e.target.value)}
+            />
+            <Button
+              variant="outline"
+              disabled={!newCategory.trim()}
+              onClick={() => addRef.mutate({ table: "categories", name: newCategory })}
+            >
+              Add
+            </Button>
+          </div>
+        </div>
+        <div className="panel p-4">
+          <h2 className="text-sm font-semibold">Brands</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {(refs.data?.brands ?? []).map((b) => b.name).join(", ") || "None yet"}
+          </p>
+          <div className="mt-3 flex gap-2">
+            <Input
+              placeholder="New brand"
+              value={newBrand}
+              onChange={(e) => setNewBrand(e.target.value)}
+            />
+            <Button
+              variant="outline"
+              disabled={!newBrand.trim()}
+              onClick={() => addRef.mutate({ table: "brands", name: newBrand })}
+            >
+              Add
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{form?.id ? "Edit product" : "Add product"}</DialogTitle>
+            <DialogDescription>
+              Stock levels are updated only through Stock In and Stock Out records.
+            </DialogDescription>
+          </DialogHeader>
+          {form ? (
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                save.mutate(form);
+              }}
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Product name</Label>
+                  <Input
+                    required
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>SKU / code</Label>
+                  <Input
+                    required
+                    value={form.sku}
+                    onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Category</Label>
+                  <Select
+                    value={form.category_id}
+                    onValueChange={(v) => setForm({ ...form, category_id: v })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="None" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>None</SelectItem>
+                      {(refs.data?.categories ?? []).map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Brand</Label>
+                  <Select
+                    value={form.brand_id}
+                    onValueChange={(v) => setForm({ ...form, brand_id: v })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="None" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>None</SelectItem>
+                      {(refs.data?.brands ?? []).map((b) => (
+                        <SelectItem key={b.id} value={b.id}>
+                          {b.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Minimum stock level</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={form.min_stock}
+                    onChange={(e) => setForm({ ...form, min_stock: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Status</Label>
+                  <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="active">Active</SelectItem>
+                      <SelectItem value="inactive">Inactive</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Cost amount</Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={form.cost_amount}
+                    onChange={(e) => setForm({ ...form, cost_amount: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Cost currency</Label>
+                  <Select
+                    value={form.cost_currency}
+                    onValueChange={(v) => setForm({ ...form, cost_currency: v })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CURRENCIES.map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label>Image URL</Label>
+                <Input
+                  value={form.image_url}
+                  onChange={(e) => setForm({ ...form, image_url: e.target.value })}
+                  placeholder="https://…"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Notes</Label>
+                <Textarea
+                  value={form.note}
+                  onChange={(e) => setForm({ ...form, note: e.target.value })}
+                />
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setForm(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={save.isPending}>
+                  {save.isPending ? "Saving…" : "Save product"}
+                </Button>
+              </DialogFooter>
+            </form>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={!!archiveTarget} onOpenChange={(o) => !o && setArchiveTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {archiveTarget?.archived_at ? "Restore this product?" : "Archive this product?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {archiveTarget?.archived_at
+                ? "The product becomes active again and can be used for stock records."
+                : "The product is hidden from day-to-day lists. Nothing is deleted — all stock history stays intact and it can be restored at any time."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() =>
+                archiveTarget &&
+                archive.mutate({ product: archiveTarget, restore: !!archiveTarget.archived_at })
+              }
+            >
+              Confirm
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
