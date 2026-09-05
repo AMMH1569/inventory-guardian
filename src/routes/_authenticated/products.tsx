@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -54,7 +54,7 @@ export const Route = createFileRoute("/_authenticated/products")({
   head: () => ({
     meta: [
       { title: "Products — Inventory Management System" },
-      { name: "description", content: "Add, edit and archive products, brands and categories." },
+      { name: "description", content: "Add, edit and archive products." },
       { property: "og:title", content: "Products — Inventory Management System" },
       { property: "og:description", content: "Add, edit and archive products." },
       { name: "robots", content: "noindex" },
@@ -69,8 +69,6 @@ type FormState = {
   id?: string;
   name: string;
   sku: string;
-  category_id: string;
-  brand_id: string;
   image_url: string;
   min_stock: string;
   cost_amount: string;
@@ -82,8 +80,6 @@ type FormState = {
 const emptyForm: FormState = {
   name: "",
   sku: "",
-  category_id: NONE,
-  brand_id: NONE,
   image_url: "",
   min_stock: "0",
   cost_amount: "",
@@ -105,25 +101,9 @@ function ProductsPage() {
   const productsQuery = useQuery({
     queryKey: ["products"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("products")
-        .select("*, categories(name), brands(name)")
-        .order("name");
+      const { data, error } = await supabase.from("products").select("*").order("name");
       if (error) throw error;
       return data;
-    },
-  });
-
-  const refs = useQuery({
-    queryKey: ["refs"],
-    queryFn: async () => {
-      const [cats, brands] = await Promise.all([
-        supabase.from("categories").select("id, name, archived_at").order("name"),
-        supabase.from("brands").select("id, name, archived_at").order("name"),
-      ]);
-      if (cats.error) throw cats.error;
-      if (brands.error) throw brands.error;
-      return { categories: cats.data ?? [], brands: brands.data ?? [] };
     },
   });
 
