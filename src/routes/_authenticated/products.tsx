@@ -275,7 +275,13 @@ function ProductsPage() {
           <TableBody>
             {rows.map((p) => (
               <TableRow key={p.id} className={p.archived_at ? "opacity-60" : ""}>
-                <TableCell className="font-medium">{p.name}</TableCell>
+                <TableCell className="font-medium">
+                  <div className="flex items-center gap-2">
+                    <Thumb value={p.image_url ?? ""} />
+                    {p.name}
+                  </div>
+                </TableCell>
+
                 <TableCell className="text-muted-foreground">{p.sku}</TableCell>
                 <TableCell>{p.categories?.name ?? "—"}</TableCell>
                 <TableCell>{p.brands?.name ?? "—"}</TableCell>
