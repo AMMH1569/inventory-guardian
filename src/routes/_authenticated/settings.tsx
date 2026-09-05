@@ -190,11 +190,6 @@ function SettingsPage() {
             ))}
           </TableBody>
         </Table>
-        <p className="p-4 text-sm text-muted-foreground">
-          Both administrators work on the same live business data. Every change is recorded in the
-          history with the account that made it, and backups stay protected even if a record is
-          archived or deleted.
-        </p>
       </div>
     </>
   );
