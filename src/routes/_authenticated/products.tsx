@@ -325,7 +325,7 @@ function ProductsPage() {
             ))}
             {rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                   No products found.
                 </TableCell>
               </TableRow>
