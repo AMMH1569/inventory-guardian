@@ -112,8 +112,6 @@ function ProductsPage() {
       const payload = {
         name: values.name.trim(),
         sku: values.sku.trim(),
-        category_id: values.category_id === NONE ? null : values.category_id,
-        brand_id: values.brand_id === NONE ? null : values.brand_id,
         image_url: values.image_url.trim() || null,
         min_stock: Number(values.min_stock) || 0,
         cost_amount: values.cost_amount ? Number(values.cost_amount) : null,
@@ -190,10 +188,7 @@ function ProductsPage() {
     const filtered = q
       ? list.filter(
           (p) =>
-            p.name.toLowerCase().includes(q) ||
-            p.sku.toLowerCase().includes(q) ||
-            (p.categories?.name ?? "").toLowerCase().includes(q) ||
-            (p.brands?.name ?? "").toLowerCase().includes(q),
+            p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q),
         )
       : list;
     return [...filtered].sort((a, b) => {
@@ -223,7 +218,7 @@ function ProductsPage() {
             <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
             <Input
               className="pl-8"
-              placeholder="Name, SKU, brand or category"
+              placeholder="Name or SKU"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -253,8 +248,6 @@ function ProductsPage() {
             <TableRow>
               <TableHead>Product</TableHead>
               <TableHead>SKU</TableHead>
-              <TableHead>Category</TableHead>
-              <TableHead>Brand</TableHead>
               <TableHead className="text-right">Stock</TableHead>
               <TableHead className="text-right">Min</TableHead>
               <TableHead>Status</TableHead>
