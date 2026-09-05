@@ -505,13 +505,13 @@ function ProductsPage() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>Image URL</Label>
-                <Input
+                <Label>Product photo</Label>
+                <ImagePicker
                   value={form.image_url}
-                  onChange={(e) => setForm({ ...form, image_url: e.target.value })}
-                  placeholder="https://…"
+                  onChange={(v) => setForm({ ...form, image_url: v })}
                 />
               </div>
+
               <div className="space-y-2">
                 <Label>Notes</Label>
                 <Textarea
