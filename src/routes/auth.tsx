@@ -1,15 +1,15 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Boxes, ShieldCheck } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
-import { setupAdmins } from "@/lib/inventory.functions";
+import { adminsExist, setupAdmins } from "@/lib/inventory.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -36,6 +36,7 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const navigate = useNavigate();
   const runSetup = useServerFn(setupAdmins);
+  const checkAdmins = useServerFn(adminsExist);
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -46,6 +47,11 @@ function AuthPage() {
     email2: "",
     password2: "",
     name2: "Admin Two",
+  });
+
+  const admins = useQuery({
+    queryKey: ["admins-exist"],
+    queryFn: () => checkAdmins({}),
   });
 
   useEffect(() => {
@@ -89,12 +95,15 @@ function AuthPage() {
       });
       toast.success("Both admin accounts created. You can sign in now.");
       setEmail(setupState.email1);
+      await admins.refetch();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Setup failed");
     } finally {
       setLoading(false);
     }
   }
+
+  const needsSetup = admins.data?.exists === false;
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
@@ -110,48 +119,12 @@ function AuthPage() {
         </div>
 
         <div className="panel p-6">
-          <Tabs defaultValue="signin">
-            <TabsList className="mb-5 grid w-full grid-cols-2">
-              <TabsTrigger value="signin">Sign in</TabsTrigger>
-              <TabsTrigger value="setup">First-time setup</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="signin">
-              <form onSubmit={handleSignIn} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    autoComplete="username"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="password">Password</Label>
-                  <Input
-                    id="password"
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    autoComplete="current-password"
-                  />
-                </div>
-                <Button type="submit" className="w-full" disabled={loading}>
-                  {loading ? "Signing in…" : "Sign in"}
-                </Button>
-              </form>
-            </TabsContent>
-
-            <TabsContent value="setup">
+          {needsSetup ? (
+            <>
               <p className="mb-4 flex gap-2 rounded-md bg-accent p-3 text-sm text-accent-foreground">
                 <ShieldCheck className="mt-0.5 size-4 shrink-0" />
-                Create the two administrator accounts. This is only possible once, while no
-                accounts exist. Both admins share the same live business data, and every change is
-                recorded in the activity history with protected backups.
+                No administrator accounts exist yet. Create the two admin accounts once — after
+                that, this screen only ever offers sign in.
               </p>
               <form onSubmit={handleSetup} className="space-y-5">
                 {[1, 2].map((n) => (
@@ -207,8 +180,42 @@ function AuthPage() {
                   {loading ? "Creating…" : "Create both admin accounts"}
                 </Button>
               </form>
-            </TabsContent>
-          </Tabs>
+            </>
+          ) : (
+            <form onSubmit={handleSignIn} className="space-y-4">
+              <div>
+                <h2 className="text-base font-semibold">Sign in</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Administrator accounts only. There is no public sign up.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="email">Email</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="username"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={loading}>
+                {loading ? "Signing in…" : "Sign in"}
+              </Button>
+            </form>
+          )}
         </div>
       </div>
     </main>
