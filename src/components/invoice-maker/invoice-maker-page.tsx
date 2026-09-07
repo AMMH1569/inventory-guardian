@@ -1,0 +1,1101 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Plus, Trash2, Download, Settings, Printer, History, Eye, Save, X, Pencil, ArrowLeft, Calendar } from "lucide-react";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  CURRENCIES,
+  CURRENCY_CODES,
+  UNITS,
+  computeTotals,
+  formatMoney,
+  formatQuantity,
+  generateInvoicePdf,
+  hasInventoryLines,
+  type Currency,
+  type Invoice,
+  type LineItem,
+  type PaymentStatus,
+  type Unit,
+} from "@/lib/invoice-maker/invoice-pdf";
+import {
+  DEFAULT_SETTINGS,
+  formatInvoiceNumber,
+  useInvoiceSettings,
+  type InvoiceSettings,
+} from "@/lib/invoice-maker/invoice-settings";
+import { InvoiceSettingsDialog } from "@/components/invoice-maker/invoice-settings-dialog";
+import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
+import { InvoicePaper, PAPER_H, PAPER_W, formatDate } from "@/components/invoice-maker/invoice-paper";
+import { InventoryProductPicker } from "@/components/invoice-maker/inventory-product-picker";
+import {
+  ensureReference,
+  reverseInvoiceInventory,
+  syncInvoiceInventory,
+} from "@/lib/invoice-maker/inventory-sync";
+
+const today = () => new Date().toISOString().slice(0, 10);
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+function createFreshInvoice(settings: InvoiceSettings): Invoice {
+  return {
+    invoiceNumber: formatInvoiceNumber(settings),
+    date: today(),
+    currency: settings.defaultCurrency,
+    paymentStatus: settings.defaultPaymentStatus,
+    inventoryReference: crypto.randomUUID(),
+    taxRate: settings.defaultTaxRate,
+    fromName: "",
+    fromDetails: "",
+    logoUrl: "",
+    toName: "",
+    toDetails: "",
+    items: [{ id: uid(), description: "", quantity: 1, unit: settings.defaultUnit, rate: 0 }],
+    discount: 0,
+    shippingFee: 0,
+    deliveryFee: 0,
+    notes: "",
+    paymentDetails: "",
+  };
+}
+
+export function InvoiceMakerPage() {
+  const { settings, save, loaded } = useInvoiceSettings();
+  const { records, save: saveToHistory, update: updateHistoryRecord, remove: removeFromHistory } =
+    useInvoiceHistory();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [view, setView] = useState<"editor" | "history">("editor");
+  const [dlRecord, setDlRecord] = useState<HistoryRecord | null>(null);
+  const dlRef = useRef<HTMLDivElement>(null);
+  const printRef = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [recordToDelete, setRecordToDelete] = useState<HistoryRecord | null>(null);
+  const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+
+  const [invoice, setInvoice] = useState<Invoice>(() =>
+    createFreshInvoice(DEFAULT_SETTINGS)
+  );
+
+  const applied = useRef(false);
+  // Apply saved admin defaults to the (still untouched) draft invoice.
+  useEffect(() => {
+    if (!loaded || applied.current) return;
+    applied.current = true;
+    setInvoice((p) => ({
+      ...p,
+      invoiceNumber: formatInvoiceNumber(settings),
+      currency: settings.defaultCurrency,
+      taxRate: settings.defaultTaxRate,
+      paymentStatus: settings.defaultPaymentStatus,
+      items: p.items.map((i) => ({ ...i, unit: i.unit ?? settings.defaultUnit })),
+    }));
+  }, [loaded, settings]);
+
+  const set = <K extends keyof Invoice>(key: K, value: Invoice[K]) =>
+    setInvoice((p) => ({ ...p, [key]: value }));
+
+  const updateItem = (id: string, patch: Partial<LineItem>) =>
+    setInvoice((p) => ({
+      ...p,
+      items: p.items.map((i) => (i.id === id ? { ...i, ...patch } : i)),
+    }));
+
+  const totals = useMemo(() => computeTotals(invoice), [invoice]);
+
+  const downloadPdf = async () => {
+    if (!printRef.current || busy) return;
+    setBusy(true);
+    try {
+      await generateInvoicePdf(printRef.current, invoice);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const printInvoice = () => window.print();
+
+  // Download PDF for a history record via a hidden full-length paper node.
+  useEffect(() => {
+    if (!dlRecord) return;
+    const node = dlRef.current;
+    if (!node) return;
+    let cancelled = false;
+    (async () => {
+      setBusy(true);
+      try {
+        await generateInvoicePdf(node, dlRecord.invoice);
+      } finally {
+        if (!cancelled) {
+          setBusy(false);
+          setDlRecord(null);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [dlRecord]);
+
+  const viewFromHistory = (record: HistoryRecord) => {
+    setInvoice(record.invoice);
+    setView("editor");
+    setEditingHistoryId(null);
+  };
+
+  const editFromHistory = (record: HistoryRecord) => {
+    setInvoice(record.invoice);
+    setView("editor");
+    setEditingHistoryId(record.id);
+  };
+
+  const onSaveSettings = (next: InvoiceSettings) => {
+    save(next);
+    setInvoice((p) => ({ ...p, currency: p.currency || next.defaultCurrency }));
+  };
+
+  /**
+   * Saving also settles inventory: a new inventory-linked invoice deducts
+   * stock, an edited one reverses then re-deducts under the SAME reference.
+   * The editor keeps its data whenever inventory refuses the operation.
+   */
+  const handleSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      // Lock in a stable reference before the first attempt so retries reuse it.
+      const reference = ensureReference(invoice);
+      const withRef: Invoice = hasInventoryLines(invoice)
+        ? { ...invoice, inventoryReference: reference }
+        : invoice;
+      if (withRef !== invoice) setInvoice(withRef);
+
+      const res = await syncInvoiceInventory(withRef, { isEdit: !!editingHistoryId });
+      if (!res.ok) {
+        if (res.invoice) {
+          setInvoice(res.invoice);
+          if (editingHistoryId) updateHistoryRecord(editingHistoryId, res.invoice);
+        }
+        toast.error(res.error);
+        return;
+      }
+      const finalInvoice = res.invoice;
+
+      if (editingHistoryId) {
+        updateHistoryRecord(editingHistoryId, finalInvoice);
+        setEditingHistoryId(null);
+        setInvoice(createFreshInvoice(settings));
+      } else {
+        const nextSettings = {
+          ...settings,
+          nextInvoiceNumber: settings.nextInvoiceNumber + 1,
+        };
+        saveToHistory(finalInvoice);
+        save(nextSettings);
+        setInvoice(createFreshInvoice(nextSettings));
+      }
+      toast.success("The invoice has been saved.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+
+  return (
+    <div className="flex min-h-screen flex-col bg-background lg:h-screen lg:flex-row lg:overflow-hidden">
+      {/* Left: editor form */}
+      <div
+        className={`no-print w-full border-b border-border bg-card p-4 sm:p-6 lg:w-[380px] lg:min-w-[380px] lg:border-b-0 lg:border-r lg:overflow-y-auto lg:p-8 xl:w-[420px] xl:min-w-[420px] ${view === "history" ? "hidden" : ""}`}
+      >
+        <div className="mb-6 flex items-center justify-between gap-3 sm:mb-8">
+          <h1 className="truncate text-lg font-bold text-card-foreground sm:text-xl">
+            Invoice Generator
+          </h1>
+          <div className="flex shrink-0 gap-2">
+            <Button
+              variant={view === "history" ? "default" : "outline"}
+              size="sm"
+              className="shrink-0"
+              onClick={() => setView((v) => (v === "history" ? "editor" : "history"))}
+            >
+              <History className="mr-2 h-3.5 w-3.5" /> History
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Settings className="mr-2 h-3.5 w-3.5" /> Settings
+            </Button>
+          </div>
+        </div>
+
+        <div className="space-y-8">
+          {/* General Info */}
+          <section className="space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              General Info
+            </h2>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Invoice Number</Label>
+                <Input
+                  value={invoice.invoiceNumber}
+                  onChange={(e) => set("invoiceNumber", e.target.value)}
+                  className="h-10"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Currency</Label>
+                <Select
+                  value={invoice.currency}
+                  onValueChange={(v) => set("currency", v as Currency)}
+                >
+                  <SelectTrigger className="h-10">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CURRENCY_CODES.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {c} — {CURRENCIES[c].symbol}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Date</Label>
+              <div className="relative">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-0 top-0 z-10 flex h-10 w-10 items-center justify-center"
+                >
+                  <Calendar className="h-4 w-4 text-muted-foreground" />
+                </span>
+                <Input
+                  id="invoice-date"
+                  type="date"
+                  value={invoice.date ?? ""}
+                  onChange={(e) => set("date", e.target.value)}
+                  className="h-10 pl-10"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Payment Status</Label>
+              <Select
+                value={invoice.paymentStatus ?? "unpaid"}
+                onValueChange={(v) => set("paymentStatus", v as PaymentStatus)}
+              >
+                <SelectTrigger className="h-10">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="unpaid">Unpaid</SelectItem>
+                  <SelectItem value="paid">Paid</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </section>
+
+          {/* Parties */}
+          <section className="space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Parties
+            </h2>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Logo</Label>
+              <div className="flex items-center gap-3">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-background">
+                  {invoice.logoUrl ? (
+                    <img
+                      src={invoice.logoUrl}
+                      alt="Business logo"
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-lg font-bold text-muted-foreground/50">
+                      {(invoice.fromName?.trim()?.[0] || "C").toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <Input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="h-10 flex-1 cursor-pointer text-xs file:mr-3 file:rounded-md file:border-0 file:bg-primary/10 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-primary"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => set("logoUrl", String(reader.result));
+                    reader.readAsDataURL(file);
+                  }}
+                />
+                {invoice.logoUrl && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 shrink-0 text-muted-foreground"
+                    onClick={() => set("logoUrl", "")}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">From</Label>
+              <Input
+                placeholder="Your business name"
+                value={invoice.fromName}
+                onChange={(e) => set("fromName", e.target.value)}
+                className="h-10"
+              />
+            </div>
+            <Textarea
+              placeholder="Address, email, phone, tax ID"
+              rows={3}
+              value={invoice.fromDetails}
+              onChange={(e) => set("fromDetails", e.target.value)}
+            />
+
+            <div className="space-y-1.5 pt-2">
+              <Label className="text-xs font-medium">Bill To</Label>
+              <Input
+                placeholder="Client name"
+                value={invoice.toName}
+                onChange={(e) => set("toName", e.target.value)}
+                className="h-10"
+              />
+            </div>
+            <Textarea
+              placeholder="Client address & contact"
+              rows={3}
+              value={invoice.toDetails}
+              onChange={(e) => set("toDetails", e.target.value)}
+            />
+          </section>
+
+          {/* Line Items */}
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Line Items
+              </h2>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-auto px-2 py-1 text-xs font-semibold text-primary"
+                onClick={() =>
+                  setInvoice((p) => ({
+                    ...p,
+                    items: [
+                      ...p.items,
+                      {
+                        id: uid(),
+                        description: "",
+                        quantity: 1,
+                        unit: settings.defaultUnit,
+                        rate: 0,
+                      },
+                    ],
+                  }))
+                }
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" /> Add item
+              </Button>
+            </div>
+            <div className="space-y-4">
+              {invoice.items.map((item) => (
+                <div key={item.id} className="rounded-xl border border-border bg-background p-4">
+                  <div className="mb-3">
+                    <Label className="text-[10px] uppercase text-muted-foreground">Product</Label>
+                    <div className="mt-1">
+                      <InventoryProductPicker
+                        value={item.inventoryProductId}
+                        productName={item.productName}
+                        sku={item.sku}
+                        onSelect={(p) =>
+                          updateItem(item.id, {
+                            inventoryProductId: p.id,
+                            sku: p.sku,
+                            productName: p.name,
+                            description: item.description?.trim() ? item.description : p.name,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <Textarea
+                    placeholder="Description — Myanmar or English, e.g. အဝတ်အထည် (Clothing)"
+                    rows={2}
+                    value={item.description}
+                    onChange={(e) => updateItem(item.id, { description: e.target.value })}
+                    className="mb-3 min-h-0 resize-y border-0 bg-transparent px-0 text-sm font-medium shadow-none focus-visible:ring-0"
+                  />
+
+                  <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[70px_78px_1fr_auto]">
+                    <div className="space-y-1">
+                      <Label className="text-[10px] uppercase text-muted-foreground">Qty</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="any"
+                        inputMode="decimal"
+                        value={item.quantity}
+                        onChange={(e) => updateItem(item.id, { quantity: Number(e.target.value) })}
+                        className="h-8"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[10px] uppercase text-muted-foreground">Unit</Label>
+                      <Select
+                        value={item.unit ?? settings.defaultUnit}
+                        onValueChange={(v) => updateItem(item.id, { unit: v as Unit })}
+                      >
+                        <SelectTrigger className="h-8">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {UNITS.map((u) => (
+                            <SelectItem key={u} value={u}>
+                              {u}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[10px] uppercase text-muted-foreground">Rate</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="any"
+                        inputMode="decimal"
+                        value={item.rate}
+                        onChange={(e) => updateItem(item.id, { rate: Number(e.target.value) })}
+                        className="h-8"
+                      />
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 justify-self-end text-muted-foreground"
+                      onClick={() =>
+                        setInvoice((p) => ({
+                          ...p,
+                          items: p.items.filter((i) => i.id !== item.id),
+                        }))
+                      }
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  <p className="mt-3 text-right text-sm font-semibold tabular-nums">
+                    {formatMoney(item.quantity * item.rate, invoice.currency)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Summary */}
+          <section className="space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Summary
+            </h2>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Discount %</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={invoice.discount}
+                  onChange={(e) => set("discount", Number(e.target.value))}
+                  className="h-10"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">
+                  {settings.defaultTaxName || "Tax"} %
+                </Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={invoice.taxRate}
+                  onChange={(e) => set("taxRate", Number(e.target.value))}
+                  className="h-10"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Shipping Fee</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={invoice.shippingFee}
+                  onChange={(e) => set("shippingFee", Number(e.target.value))}
+                  className="h-10"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Delivery Fee</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={invoice.deliveryFee}
+                  onChange={(e) => set("deliveryFee", Number(e.target.value))}
+                  className="h-10"
+                />
+              </div>
+            </div>
+            <div className="space-y-2 border-t border-border pt-4 text-sm">
+              {settings.showTotalKg && totals.hasKg && (
+                <Row label="Total KG" value={`${formatQuantity(totals.totalKg)} kg`} />
+              )}
+              <Row label="Subtotal" value={formatMoney(totals.subtotal, invoice.currency)} />
+              <Row label="Discount" value={`- ${formatMoney(totals.discount, invoice.currency)}`} />
+              <Row
+                label={settings.defaultTaxName || "Tax"}
+                value={formatMoney(totals.tax, invoice.currency)}
+              />
+              <Row label="Shipping fee" value={formatMoney(totals.shipping, invoice.currency)} />
+              <Row label="Delivery fee" value={formatMoney(totals.delivery, invoice.currency)} />
+              <div className="flex items-center justify-between border-t border-border pt-3">
+                <span className="font-semibold text-card-foreground">Total Amount</span>
+                <span className="text-lg font-bold tabular-nums text-primary">
+                  {formatMoney(totals.total, invoice.currency)}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {/* Notes & Payment */}
+          <section className="space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Notes & Payment
+            </h2>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Payment Details</Label>
+              <Textarea
+                rows={3}
+                placeholder="Bank name, account no., PayNow / KBZPay"
+                value={invoice.paymentDetails}
+                onChange={(e) => set("paymentDetails", e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Notes</Label>
+              <Textarea
+                rows={3}
+                placeholder="Thanks for your business!"
+                value={invoice.notes}
+                onChange={(e) => set("notes", e.target.value)}
+              />
+            </div>
+          </section>
+
+          <div className="flex gap-3">
+            <Button
+              onClick={downloadPdf}
+              disabled={busy}
+              className="h-11 flex-1 text-base font-semibold shadow-lg shadow-primary/10"
+            >
+              <Download className="mr-2 h-4 w-4" /> {busy ? "Preparing…" : "Download PDF"}
+            </Button>
+            <Button
+              variant="outline"
+              className="h-11"
+              disabled={saving}
+              onClick={handleSave}
+              title="Save to history"
+            >
+              <Save className="mr-2 h-4 w-4" /> {saving ? "Saving…" : "Save"}
+            </Button>
+
+            <Button variant="outline" className="h-11" onClick={printInvoice}>
+              <Printer className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* History view (replaces the editor/preview panes) */}
+      {view === "history" && (
+        <div className="no-print flex-1 overflow-y-auto bg-preview p-4 sm:p-6 lg:p-10">
+          <HistoryPanel
+            records={records}
+            busy={busy}
+            onView={viewFromHistory}
+            onEdit={editFromHistory}
+            onDeleteRequest={(r) => setRecordToDelete(r)}
+            onDownload={(r) => setDlRecord(r)}
+            onBack={() => setView("editor")}
+          />
+        </div>
+      )}
+
+      {/* Hidden paper used to generate PDFs for history records */}
+      {dlRecord && (
+        <div className="invoice-print-root no-print" aria-hidden>
+          <InvoicePaper ref={dlRef} invoice={dlRecord.invoice} settings={settings} mode="print" />
+        </div>
+      )}
+
+      {/* Right: live preview */}
+      <div
+        className={`no-print flex flex-1 items-start justify-center bg-preview p-4 sm:p-6 lg:overflow-y-auto lg:p-10 ${view === "history" ? "hidden" : ""}`}
+      >
+        <InvoicePreview
+          invoice={invoice}
+          settings={settings}
+          onDownload={downloadPdf}
+          busy={busy}
+        />
+      </div>
+
+      {/* Off-screen full-length paper used for PDF export and printing */}
+      <div id="invoice-print-root" className="invoice-print-root">
+        <InvoicePaper ref={printRef} invoice={invoice} settings={settings} mode="print" />
+      </div>
+
+      <InvoiceSettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        settings={settings}
+        onSave={onSaveSettings}
+      />
+
+      <AlertDialog open={!!recordToDelete} onOpenChange={() => setRecordToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete invoice?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently remove invoice{" "}
+              <span className="font-semibold text-foreground">
+                {recordToDelete?.invoice.invoiceNumber}
+              </span>{" "}
+              from history.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setRecordToDelete(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={saving}
+              onClick={async (e) => {
+                e.preventDefault();
+                const record = recordToDelete;
+                if (!record) return;
+                setSaving(true);
+                try {
+                  const res = await reverseInvoiceInventory(record.invoice);
+                  if (!res.ok) {
+                    toast.error(res.error);
+                    return;
+                  }
+                  removeFromHistory(record.id);
+                  toast.success("The invoice has been deleted.");
+                  setRecordToDelete(null);
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="tabular-nums text-card-foreground">{value}</span>
+    </div>
+  );
+}
+
+function InvoicePreview({
+  invoice,
+  settings,
+  onDownload,
+  busy,
+}: {
+  invoice: Invoice;
+  settings: InvoiceSettings;
+  onDownload: () => void;
+  busy: boolean;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => setScale(Math.min(1, el.clientWidth / PAPER_W));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  return (
+    <div ref={containerRef} className="w-full max-w-[800px]">
+      <div className="mb-4 flex items-center justify-between gap-3 text-preview-foreground">
+        <h2 className="truncate text-sm font-semibold">Live preview</h2>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          className="shrink-0 border-preview-foreground/20 bg-preview-foreground/10 text-preview-foreground hover:bg-preview-foreground/20 hover:text-preview-foreground"
+          onClick={onDownload}
+        >
+          <Download className="mr-2 h-3.5 w-3.5" /> PDF
+        </Button>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl shadow-2xl" style={{ height: PAPER_H * scale }}>
+        <div style={{ transform: `scale(${scale})`, transformOrigin: "top left" }}>
+          <InvoicePaper invoice={invoice} settings={settings} mode="preview" />
+        </div>
+      </div>
+
+      <p className="mt-4 text-center text-xs text-preview-foreground/60">
+        PDF download and print match this layout at A4 size.
+      </p>
+    </div>
+  );
+}
+
+type DateFilter =
+  | "all"
+  | "today"
+  | "yesterday"
+  | "week"
+  | "month"
+  | "monthYear"
+  | "custom";
+
+const HONORIFICS = [
+  { key: "u", label: "U / ဦး" },
+  { key: "daw", label: "Daw / ဒေါ်" },
+  { key: "ko", label: "Ko / ကို" },
+  { key: "ma", label: "Ma / မ" },
+] as const;
+
+type HonorificKey = (typeof HONORIFICS)[number]["key"];
+
+function matchesHonorific(name: string, key: HonorificKey) {
+  const first = name.trim().split(/\s+/)[0];
+  if (!first) return false;
+  const lower = first.toLowerCase();
+  switch (key) {
+    case "u":
+      return lower === "u" || first.startsWith("ဦး");
+    case "daw":
+      return lower === "daw" || first.startsWith("ဒေါ်");
+    case "ko":
+      return lower === "ko" || first.startsWith("ကို");
+    case "ma":
+      return lower === "ma" || first.startsWith("မ");
+  }
+  return false;
+}
+
+function dayKey(d: Date) {
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function matchesDateFilter(
+  iso: string,
+  filter: DateFilter,
+  customStart: string,
+  customEnd: string,
+  monthYear: string
+) {
+  if (filter === "all") return true;
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00`) : new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+
+  if (filter === "today") return dayKey(d) === dayKey(now);
+  if (filter === "yesterday") {
+    const y = new Date(now);
+    y.setDate(y.getDate() - 1);
+    return dayKey(d) === dayKey(y);
+  }
+  if (filter === "week") {
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - start.getDay());
+    return d >= start;
+  }
+  if (filter === "month") {
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  }
+  if (filter === "monthYear") {
+    if (!monthYear) return true;
+    const [y, m] = monthYear.split("-").map(Number);
+    if (!y || !m || Number.isNaN(y) || Number.isNaN(m)) return false;
+    return d.getFullYear() === y && d.getMonth() === m - 1;
+  }
+  // custom range (inclusive)
+  if (customStart) {
+    const s = new Date(`${customStart}T00:00:00`);
+    if (d < s) return false;
+  }
+  if (customEnd) {
+    const e = new Date(`${customEnd}T23:59:59.999`);
+    if (d > e) return false;
+  }
+  return true;
+}
+
+function HistoryPanel({
+  records,
+  busy,
+  onView,
+  onEdit,
+  onDeleteRequest,
+  onDownload,
+  onBack,
+}: {
+  records: HistoryRecord[];
+  busy: boolean;
+  onView: (r: HistoryRecord) => void;
+  onEdit: (r: HistoryRecord) => void;
+  onDeleteRequest: (r: HistoryRecord) => void;
+  onDownload: (r: HistoryRecord) => void;
+  onBack: () => void;
+}) {
+  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
+  const [monthYear, setMonthYear] = useState("");
+  const [person, setPerson] = useState<"all" | HonorificKey>("all");
+
+  const filtered = useMemo(() => {
+    return records
+      .filter((r) =>
+        matchesDateFilter(r.invoice.date || r.savedAt, dateFilter, customStart, customEnd, monthYear)
+      )
+      .filter(
+        (r) =>
+          person === "all" ||
+          matchesHonorific(r.invoice.toName || "", person)
+      )
+      .slice()
+      .sort(
+        (a, b) =>
+          new Date(b.invoice.date || b.savedAt).getTime() -
+          new Date(a.invoice.date || a.savedAt).getTime()
+      );
+  }, [records, dateFilter, customStart, customEnd, monthYear, person]);
+
+  const filtersActive =
+    dateFilter !== "all" ||
+    person !== "all" ||
+    customStart !== "" ||
+    customEnd !== "" ||
+    monthYear !== "";
+
+  const clearFilters = () => {
+    setDateFilter("all");
+    setCustomStart("");
+    setCustomEnd("");
+    setMonthYear("");
+    setPerson("all");
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-4xl">
+      <div className="mb-6 flex items-center gap-3">
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0 bg-card"
+          onClick={onBack}
+        >
+          <ArrowLeft className="mr-2 h-3.5 w-3.5" /> Back
+        </Button>
+        <h2 className="text-xl font-bold text-preview-foreground">Invoice History</h2>
+      </div>
+
+      {/* Filters */}
+      <div className="mb-6 grid grid-cols-1 gap-3 rounded-2xl bg-card p-4 shadow-lg sm:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-1.5">
+          <Label className="text-xs font-medium">Date</Label>
+          <Select value={dateFilter} onValueChange={(v) => setDateFilter(v as DateFilter)}>
+            <SelectTrigger className="h-10">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All</SelectItem>
+              <SelectItem value="today">Today</SelectItem>
+              <SelectItem value="yesterday">Yesterday</SelectItem>
+              <SelectItem value="week">This week</SelectItem>
+              <SelectItem value="month">This month</SelectItem>
+              <SelectItem value="monthYear">Pick a month</SelectItem>
+              <SelectItem value="custom">Custom range</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label className="text-xs font-medium">Filter</Label>
+          <Select
+            value={person}
+            onValueChange={(v) => setPerson(v as "all" | HonorificKey)}
+          >
+            <SelectTrigger className="h-10">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All</SelectItem>
+              {HONORIFICS.map((h) => (
+                <SelectItem key={h.key} value={h.key}>
+                  {h.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {dateFilter === "monthYear" && (
+          <div className="space-y-1.5">
+            <Label className="text-xs font-medium">Month</Label>
+            <Input
+              type="month"
+              value={monthYear}
+              onChange={(e) => setMonthYear(e.target.value)}
+              className="h-10"
+            />
+          </div>
+        )}
+        {dateFilter === "custom" && (
+          <>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Start date</Label>
+              <Input
+                type="date"
+                value={customStart}
+                onChange={(e) => setCustomStart(e.target.value)}
+                className="h-10"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">End date</Label>
+              <Input
+                type="date"
+                value={customEnd}
+                onChange={(e) => setCustomEnd(e.target.value)}
+                className="h-10"
+              />
+            </div>
+          </>
+        )}
+        {filtersActive && (
+          <div className="flex items-end">
+            <Button variant="outline" size="sm" className="h-10" onClick={clearFilters}>
+              <X className="mr-2 h-3.5 w-3.5" /> Clear filters
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Records */}
+      {records.length === 0 ? (
+        <p className="rounded-2xl bg-card p-10 text-center text-sm text-muted-foreground shadow-lg">
+          No invoice history yet.
+        </p>
+      ) : filtered.length === 0 ? (
+        <p className="rounded-2xl bg-card p-10 text-center text-sm text-muted-foreground shadow-lg">
+          No invoices found for the selected filters.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((r) => {
+            const t = computeTotals(r.invoice);
+            return (
+              <div
+                key={r.id}
+                className="flex flex-col gap-3 rounded-2xl bg-card p-4 shadow-lg sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate font-semibold text-card-foreground">
+                      {r.invoice.invoiceNumber}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                        r.invoice.paymentStatus === "paid"
+                          ? "bg-green-500/10 text-green-600"
+                          : "bg-amber-500/10 text-amber-600"
+                      }`}
+                    >
+                      {r.invoice.paymentStatus === "paid" ? "Paid" : "Unpaid"}
+                    </span>
+                  </div>
+                  <p className="mt-1 truncate text-sm text-muted-foreground">
+                    {r.invoice.toName || "—"} · {formatDate(r.invoice.date)} ·{" "}
+                    {formatMoney(t.total, r.invoice.currency)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={() => onView(r)}>
+                    <Eye className="mr-2 h-3.5 w-3.5" /> View
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => onEdit(r)}>
+                    <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
+                  </Button>
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => onDownload(r)}>
+                    <Download className="mr-2 h-3.5 w-3.5" /> PDF
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => onDeleteRequest(r)}
+                  >
+                    <Trash2 className="mr-2 h-3.5 w-3.5" /> Delete
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
