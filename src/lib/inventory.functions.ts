@@ -8,6 +8,7 @@ export const BACKUP_TABLES = [
   "shops",
   "products",
   "stock_movements",
+  "invoice_deductions",
   "audit_logs",
   "system_settings",
 ] as const;
@@ -274,7 +275,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
     const snapshot = backup.snapshot as { tables: Record<string, AnyRow[]> } | null;
     if (!snapshot?.tables) throw new Error("This backup no longer retains data.");
 
-    const restoreTables = ["categories", "brands", "shops", "products", "stock_movements"];
+    const restoreTables = ["categories", "brands", "shops", "products", "stock_movements", "invoice_deductions"];
     const summary: Record<string, { in_backup: number; currently: number; restored?: number }> = {};
 
     for (const table of restoreTables) {
