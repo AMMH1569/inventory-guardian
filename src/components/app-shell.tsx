@@ -15,6 +15,7 @@ import {
   History,
   DatabaseBackup,
   Settings,
+  FileText,
   LogOut,
   Menu,
   X,
@@ -37,6 +38,7 @@ const NAV = [
   { to: "/history", label: "History", icon: History },
   { to: "/backups", label: "Backups", icon: DatabaseBackup },
   { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/invoice-maker", label: "Invoice Maker", icon: FileText },
 ] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {

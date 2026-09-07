@@ -1,0 +1,133 @@
+import { deductInventory, reverseInventory } from "@/lib/invoice-maker/inventory.functions";
+import { hasInventoryLines, normalizeItem, type Invoice } from "@/lib/invoice-maker/invoice-pdf";
+
+export type SyncResult =
+  | { ok: true; invoice: Invoice }
+  | { ok: false; error: string; invoice?: Invoice };
+
+/** Stable reference for the invoice's whole lifecycle — never regenerated. */
+export function ensureReference(invoice: Invoice): string {
+  return invoice.inventoryReference || crypto.randomUUID();
+}
+
+function buildLines(invoice: Invoice) {
+  const linked = invoice.items.filter((i) => !!i.inventoryProductId);
+  return linked.map((i) => {
+    const it = normalizeItem(i);
+    return {
+      product_id: i.inventoryProductId!,
+      quantity: it.quantity,
+      unit_price: it.rate,
+      currency: invoice.currency,
+    };
+  });
+}
+
+/** Lines that have text/quantity but no inventory product selected. */
+export function unlinkedLineCount(invoice: Invoice) {
+  return invoice.items.filter(
+    (i) => !i.inventoryProductId && (i.description?.trim() || Number(i.quantity) > 0)
+  ).length;
+}
+
+/**
+ * Runs the inventory side of saving an invoice.
+ * - Not inventory-linked (e.g. old invoices) → no inventory calls at all.
+ * - Editing an already-deducted invoice → reverse first, then deduct again
+ *   with the SAME reference.
+ */
+export async function syncInvoiceInventory(
+  invoice: Invoice,
+  opts: { isEdit: boolean }
+): Promise<SyncResult> {
+  if (!hasInventoryLines(invoice)) return { ok: true, invoice };
+
+  if (unlinkedLineCount(invoice) > 0) {
+    return {
+      ok: false,
+      error: "Every line must be a real inventory product. Please select a product for each line.",
+    };
+  }
+
+  const linkedItems = invoice.items.filter((i) => !!i.inventoryProductId);
+  if (linkedItems.some((item) => !Number.isInteger(Number(item.quantity)) || Number(item.quantity) <= 0)) {
+    return {
+      ok: false,
+      error: "Inventory-linked quantities must be whole numbers greater than zero.",
+    };
+  }
+
+  if (opts.isEdit && invoice.inventoryDeducted && !invoice.inventoryReference) {
+    return {
+      ok: false,
+      error: "This invoice has no safe inventory reference and cannot be edited yet.",
+    };
+  }
+
+  const reference = ensureReference(invoice);
+  const lines = buildLines(invoice);
+  if (lines.length === 0) return { ok: true, invoice };
+
+  if (opts.isEdit && invoice.inventoryDeducted) {
+    const rev: any = await reverseInventory({ data: { invoice_reference: reference } });
+    if (!rev?.ok) {
+      return { ok: false, error: rev?.error ?? "Could not update inventory. Please try again." };
+    }
+  }
+
+  const res: any = await deductInventory({
+    data: {
+      invoice_reference: reference,
+      lines,
+      meta: { invoice_date: invoice.date, customer: invoice.toName ?? "" },
+    },
+  });
+
+  if (!res?.ok) {
+    if (opts.isEdit && invoice.inventoryDeducted) {
+      return {
+        ok: false,
+        error:
+          `${res?.error ?? "Inventory deduction failed."} Stock was returned, but the edited invoice is not synchronized. Retry the save to reconcile it.`,
+        invoice: {
+          ...invoice,
+          inventoryReference: reference,
+          inventoryDeducted: false,
+          inventoryReversed: true,
+          inventoryReversedAt: new Date().toISOString(),
+        },
+      };
+    }
+    return { ok: false, error: res?.error ?? "Inventory deduction failed." };
+  }
+
+  return {
+    ok: true,
+    invoice: {
+      ...invoice,
+      inventoryReference: reference,
+      inventoryDeducted: true,
+      inventoryReversed: false,
+      inventoryDeductedAt: new Date().toISOString(),
+    },
+  };
+}
+
+/** Reverses stock before an inventory-linked invoice is deleted. */
+export async function reverseInvoiceInventory(invoice: Invoice): Promise<SyncResult> {
+  if (!invoice.inventoryDeducted || !invoice.inventoryReference) return { ok: true, invoice };
+  const res: any = await reverseInventory({
+    data: { invoice_reference: invoice.inventoryReference },
+  });
+  if (!res?.ok) {
+    return { ok: false, error: res?.error ?? "Could not return stock to inventory." };
+  }
+  return {
+    ok: true,
+    invoice: {
+      ...invoice,
+      inventoryReversed: true,
+      inventoryReversedAt: new Date().toISOString(),
+    },
+  };
+}
