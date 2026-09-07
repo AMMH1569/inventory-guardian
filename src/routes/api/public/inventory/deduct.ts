@@ -37,8 +37,8 @@ export const Route = createFileRoute("/api/public/inventory/deduct")({
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { data, error } = await supabaseAdmin.rpc("apply_invoice_deduction", {
           _reference: parsed.invoice_reference,
-          _lines: parsed.lines,
-          _meta: parsed.meta ?? {},
+          _lines: JSON.parse(JSON.stringify(parsed.lines)),
+          _meta: JSON.parse(JSON.stringify(parsed.meta ?? {})),
         });
 
         if (error) {

@@ -24,6 +24,9 @@ import { Route as AuthenticatedShopsRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedStockInRouteImport } from './routes/_authenticated/stock-in'
 import { Route as AuthenticatedStockOutRouteImport } from './routes/_authenticated/stock-out'
 import { Route as ApiPublicHooksAutoBackupRouteImport } from './routes/api/public/hooks/auto-backup'
+import { Route as ApiPublicInventoryDeductRouteImport } from './routes/api/public/inventory/deduct'
+import { Route as ApiPublicInventoryProductsRouteImport } from './routes/api/public/inventory/products'
+import { Route as ApiPublicInventoryReverseRouteImport } from './routes/api/public/inventory/reverse'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -100,6 +103,24 @@ const ApiPublicHooksAutoBackupRoute =
     path: '/api/public/hooks/auto-backup',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicInventoryDeductRoute =
+  ApiPublicInventoryDeductRouteImport.update({
+    id: '/api/public/inventory/deduct',
+    path: '/api/public/inventory/deduct',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicInventoryProductsRoute =
+  ApiPublicInventoryProductsRouteImport.update({
+    id: '/api/public/inventory/products',
+    path: '/api/public/inventory/products',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicInventoryReverseRoute =
+  ApiPublicInventoryReverseRouteImport.update({
+    id: '/api/public/inventory/reverse',
+    path: '/api/public/inventory/reverse',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -116,6 +137,9 @@ export interface FileRoutesByFullPath {
   '/stock-in': typeof AuthenticatedStockInRoute
   '/stock-out': typeof AuthenticatedStockOutRoute
   '/api/public/hooks/auto-backup': typeof ApiPublicHooksAutoBackupRoute
+  '/api/public/inventory/deduct': typeof ApiPublicInventoryDeductRoute
+  '/api/public/inventory/products': typeof ApiPublicInventoryProductsRoute
+  '/api/public/inventory/reverse': typeof ApiPublicInventoryReverseRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -132,6 +156,9 @@ export interface FileRoutesByTo {
   '/stock-in': typeof AuthenticatedStockInRoute
   '/stock-out': typeof AuthenticatedStockOutRoute
   '/api/public/hooks/auto-backup': typeof ApiPublicHooksAutoBackupRoute
+  '/api/public/inventory/deduct': typeof ApiPublicInventoryDeductRoute
+  '/api/public/inventory/products': typeof ApiPublicInventoryProductsRoute
+  '/api/public/inventory/reverse': typeof ApiPublicInventoryReverseRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -150,6 +177,9 @@ export interface FileRoutesById {
   '/_authenticated/stock-in': typeof AuthenticatedStockInRoute
   '/_authenticated/stock-out': typeof AuthenticatedStockOutRoute
   '/api/public/hooks/auto-backup': typeof ApiPublicHooksAutoBackupRoute
+  '/api/public/inventory/deduct': typeof ApiPublicInventoryDeductRoute
+  '/api/public/inventory/products': typeof ApiPublicInventoryProductsRoute
+  '/api/public/inventory/reverse': typeof ApiPublicInventoryReverseRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -168,6 +198,9 @@ export interface FileRouteTypes {
     | '/stock-in'
     | '/stock-out'
     | '/api/public/hooks/auto-backup'
+    | '/api/public/inventory/deduct'
+    | '/api/public/inventory/products'
+    | '/api/public/inventory/reverse'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -184,6 +217,9 @@ export interface FileRouteTypes {
     | '/stock-in'
     | '/stock-out'
     | '/api/public/hooks/auto-backup'
+    | '/api/public/inventory/deduct'
+    | '/api/public/inventory/products'
+    | '/api/public/inventory/reverse'
   id:
     | '__root__'
     | '/'
@@ -201,6 +237,9 @@ export interface FileRouteTypes {
     | '/_authenticated/stock-in'
     | '/_authenticated/stock-out'
     | '/api/public/hooks/auto-backup'
+    | '/api/public/inventory/deduct'
+    | '/api/public/inventory/products'
+    | '/api/public/inventory/reverse'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -208,6 +247,9 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   ApiPublicHooksAutoBackupRoute: typeof ApiPublicHooksAutoBackupRoute
+  ApiPublicInventoryDeductRoute: typeof ApiPublicInventoryDeductRoute
+  ApiPublicInventoryProductsRoute: typeof ApiPublicInventoryProductsRoute
+  ApiPublicInventoryReverseRoute: typeof ApiPublicInventoryReverseRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -317,6 +359,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksAutoBackupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/inventory/deduct': {
+      id: '/api/public/inventory/deduct'
+      path: '/api/public/inventory/deduct'
+      fullPath: '/api/public/inventory/deduct'
+      preLoaderRoute: typeof ApiPublicInventoryDeductRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/inventory/products': {
+      id: '/api/public/inventory/products'
+      path: '/api/public/inventory/products'
+      fullPath: '/api/public/inventory/products'
+      preLoaderRoute: typeof ApiPublicInventoryProductsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/inventory/reverse': {
+      id: '/api/public/inventory/reverse'
+      path: '/api/public/inventory/reverse'
+      fullPath: '/api/public/inventory/reverse'
+      preLoaderRoute: typeof ApiPublicInventoryReverseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -356,6 +419,9 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ApiPublicHooksAutoBackupRoute: ApiPublicHooksAutoBackupRoute,
+  ApiPublicInventoryDeductRoute: ApiPublicInventoryDeductRoute,
+  ApiPublicInventoryProductsRoute: ApiPublicInventoryProductsRoute,
+  ApiPublicInventoryReverseRoute: ApiPublicInventoryReverseRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
