@@ -152,6 +152,45 @@ export type Database = {
         }
         Relationships: []
       }
+      invoice_deductions: {
+        Row: {
+          created_at: string
+          id: string
+          invoice_reference: string
+          lines: Json
+          meta: Json
+          movement_ids: Json
+          reversed_at: string | null
+          status: string
+          total_quantity: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          invoice_reference: string
+          lines?: Json
+          meta?: Json
+          movement_ids?: Json
+          reversed_at?: string | null
+          status?: string
+          total_quantity?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          invoice_reference?: string
+          lines?: Json
+          meta?: Json
+          movement_ids?: Json
+          reversed_at?: string | null
+          status?: string
+          total_quantity?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       products: {
         Row: {
           archived_at: string | null
@@ -347,6 +386,8 @@ export type Database = {
           product_id: string
           quantity: number
           shop_id: string | null
+          source: string
+          source_reference: string | null
           supplier: string | null
           unit_price: number | null
           updated_at: string
@@ -372,6 +413,8 @@ export type Database = {
           product_id: string
           quantity: number
           shop_id?: string | null
+          source?: string
+          source_reference?: string | null
           supplier?: string | null
           unit_price?: number | null
           updated_at?: string
@@ -397,6 +440,8 @@ export type Database = {
           product_id?: string
           quantity?: number
           shop_id?: string | null
+          source?: string
+          source_reference?: string | null
           supplier?: string | null
           unit_price?: number | null
           updated_at?: string
@@ -465,6 +510,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_invoice_deduction: {
+        Args: { _lines: Json; _meta?: Json; _reference: string }
+        Returns: Json
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -517,6 +566,8 @@ export type Database = {
           product_id: string
           quantity: number
           shop_id: string | null
+          source: string
+          source_reference: string | null
           supplier: string | null
           unit_price: number | null
           updated_at: string
@@ -528,6 +579,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      reverse_invoice_deduction: { Args: { _reference: string }; Returns: Json }
       run_automatic_backup: { Args: never; Returns: undefined }
     }
     Enums: {
