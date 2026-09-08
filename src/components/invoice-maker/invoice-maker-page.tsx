@@ -442,6 +442,7 @@ export function InvoiceMakerPage() {
                             inventoryProductId: p.id,
                             sku: p.sku,
                             productName: p.name,
+                            rate: Number(p.cost_amount) || 0,
                             description: item.description?.trim() ? item.description : p.name,
                           })
                         }
