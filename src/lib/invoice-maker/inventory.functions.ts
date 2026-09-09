@@ -19,17 +19,10 @@ async function server() {
 }
 
 type InvoiceAuthContext = {
-  supabase: {
-    from: (table: "user_roles") => {
-      select: (columns: "user_id") => {
-        eq: (column: "user_id", value: string) => {
-          eq: (column: "role", value: "admin") => {
-            maybeSingle: () => Promise<{ data: { user_id: string } | null; error: unknown }>;
-          };
-        };
-      };
-    };
-  };
+  // The generated Supabase client type is very deep; a loose handle keeps the
+  // role check simple without blowing the TypeScript instantiation limit.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any;
   userId: string;
 };
 
