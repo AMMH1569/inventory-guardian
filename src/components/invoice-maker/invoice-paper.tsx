@@ -46,7 +46,6 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
   const accent = settings.accentColor;
   const showKg = settings.showTotalKg && totals.hasKg;
   const taxLabel = settings.defaultTaxName || "Tax";
-  const groupedItems = groupItemsByCategory(invoice.items);
 
   return (
     <div
@@ -144,33 +143,26 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
               <th className="w-32 pb-3 text-right">Amount</th>
             </tr>
           </thead>
-          {groupedItems.map((group) => (
-            <tbody key={group.label} className="divide-y divide-slate-200">
-              <tr>
-                <th colSpan={4} className="border-y border-slate-200 py-3 text-left text-xs font-bold uppercase tracking-widest" style={{ color: accent }}>
-                  {group.label}
-                </th>
+          <tbody className="divide-y divide-slate-200">
+            {invoice.items.map((it) => (
+              <tr key={it.id} className="break-inside-avoid">
+                <td className="py-4 pr-4 align-top">
+                  <p className="whitespace-pre-line break-words font-medium leading-relaxed">
+                    {it.description || "—"}
+                  </p>
+                </td>
+                <td className="py-4 text-center align-top text-sm text-slate-500">
+                  {formatQuantity(it.quantity)} {it.unit}
+                </td>
+                <td className="py-4 text-right align-top text-sm tabular-nums text-slate-500">
+                  {fm(it.rate)}
+                </td>
+                <td className="py-4 text-right align-top text-sm font-medium tabular-nums">
+                  {fm(it.quantity * it.rate)}
+                </td>
               </tr>
-              {group.items.map((it) => (
-                <tr key={it.id} className="break-inside-avoid">
-                  <td className="py-4 pr-4 align-top">
-                    <p className="whitespace-pre-line break-words font-medium leading-relaxed">
-                      {it.description || "—"}
-                    </p>
-                  </td>
-                  <td className="py-4 text-center align-top text-sm text-slate-500">
-                    {formatQuantity(it.quantity)} {it.unit}
-                  </td>
-                  <td className="py-4 text-right align-top text-sm tabular-nums text-slate-500">
-                    {fm(it.rate)}
-                  </td>
-                  <td className="py-4 text-right align-top text-sm font-medium tabular-nums">
-                    {fm(it.quantity * it.rate)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          ))}
+            ))}
+          </tbody>
         </table>
       </div>
 
@@ -247,23 +239,3 @@ function Line({ label, value }: { label: string; value: string }) {
   );
 }
 
-function groupItemsByCategory(items: Invoice["items"]) {
-  const groups = new Map<string, Invoice["items"]>();
-  for (const item of items) {
-    const label = item.categoryName?.trim() || "Uncategorized";
-    const existing = groups.get(label) ?? [];
-    existing.push(item);
-    groups.set(label, existing);
-  }
-
-  return [...groups.entries()]
-    .sort(([left], [right]) => categoryOrder(left) - categoryOrder(right))
-    .map(([label, groupItems]) => ({ label, items: groupItems }));
-}
-
-function categoryOrder(label: string) {
-  const normalized = label.toLowerCase();
-  if (normalized === "cargo") return 0;
-  if (normalized === "liquor") return 1;
-  return 2;
-}
