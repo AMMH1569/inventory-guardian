@@ -29,6 +29,7 @@ import {
   computeTotals,
   formatMoney,
   formatQuantity,
+  generateInvoiceImage,
   generateInvoicePdf,
   hasInventoryLines,
   type Currency,
@@ -128,6 +129,16 @@ export function InvoiceMakerPage() {
     setBusy(true);
     try {
       await generateInvoicePdf(printRef.current, invoice);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadImage = async () => {
+    if (!printRef.current || busy) return;
+    setBusy(true);
+    try {
+      await generateInvoiceImage(printRef.current, invoice);
     } finally {
       setBusy(false);
     }
@@ -633,6 +644,14 @@ export function InvoiceMakerPage() {
             </Button>
             <Button
               variant="outline"
+              onClick={downloadImage}
+              disabled={busy}
+              className="h-11 flex-1 text-base font-semibold"
+            >
+              <Download className="mr-2 h-4 w-4" /> Save as Image
+            </Button>
+            <Button
+              variant="outline"
               className="h-11"
               disabled={saving}
               onClick={handleSave}
@@ -678,6 +697,7 @@ export function InvoiceMakerPage() {
           invoice={invoice}
           settings={settings}
           onDownload={downloadPdf}
+          onDownloadImage={downloadImage}
           busy={busy}
         />
       </div>
@@ -753,11 +773,13 @@ function InvoicePreview({
   invoice,
   settings,
   onDownload,
+  onDownloadImage,
   busy,
 }: {
   invoice: Invoice;
   settings: InvoiceSettings;
   onDownload: () => void;
+  onDownloadImage: () => void;
   busy: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -785,6 +807,15 @@ function InvoicePreview({
           onClick={onDownload}
         >
           <Download className="mr-2 h-3.5 w-3.5" /> PDF
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          className="shrink-0 border-preview-foreground/20 bg-preview-foreground/10 text-preview-foreground hover:bg-preview-foreground/20 hover:text-preview-foreground"
+          onClick={onDownloadImage}
+        >
+          <Download className="mr-2 h-3.5 w-3.5" /> Save as Image
         </Button>
       </div>
 

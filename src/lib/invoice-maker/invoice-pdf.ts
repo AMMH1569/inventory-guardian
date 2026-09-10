@@ -271,3 +271,27 @@ export async function generateInvoicePdf(node: HTMLElement, invoice: Invoice) {
 
   doc.save(`Invoice-${invoice.invoiceNumber || "draft"}.pdf`);
 }
+
+/** Downloads the rendered invoice paper as a high-resolution PNG. */
+export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) {
+  const { default: html2canvas } = await import("html2canvas-pro");
+
+  const canvas = await html2canvas(node, {
+    scale: 4,
+    backgroundColor: "#ffffff",
+    useCORS: true,
+    logging: false,
+  });
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/png")
+  );
+  if (!blob) throw new Error("Could not create the invoice image.");
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `Invoice-${invoice.invoiceNumber || "draft"}.png`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
