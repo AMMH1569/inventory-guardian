@@ -14,7 +14,6 @@ import {
   X,
 } from "lucide-react";
 
-
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
@@ -47,7 +46,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { CURRENCIES, formatDate, logAudit, type Product } from "@/lib/inventory";
 
 export const Route = createFileRoute("/_authenticated/products")({
@@ -69,6 +75,7 @@ type FormState = {
   id?: string;
   name: string;
   sku: string;
+  category_id: string;
   image_url: string;
   min_stock: string;
   cost_amount: string;
@@ -80,6 +87,7 @@ type FormState = {
 const emptyForm: FormState = {
   name: "",
   sku: "",
+  category_id: NONE,
   image_url: "",
   min_stock: "0",
   cost_amount: "",
@@ -97,7 +105,6 @@ function ProductsPage() {
   const [archiveTarget, setArchiveTarget] = useState<Product | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
 
-
   const productsQuery = useQuery({
     queryKey: ["products"],
     queryFn: async () => {
@@ -107,11 +114,25 @@ function ProductsPage() {
     },
   });
 
+  const categoriesQuery = useQuery({
+    queryKey: ["categories"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("categories")
+        .select("id, name")
+        .is("archived_at", null)
+        .order("name");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
   const save = useMutation({
     mutationFn: async (values: FormState) => {
       const payload = {
         name: values.name.trim(),
         sku: values.sku.trim(),
+        category_id: values.category_id === NONE ? null : values.category_id,
         image_url: values.image_url.trim() || null,
         min_stock: Number(values.min_stock) || 0,
         cost_amount: values.cost_amount ? Number(values.cost_amount) : null,
@@ -179,17 +200,11 @@ function ProductsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-
   const rows = useMemo(() => {
-    const list = (productsQuery.data ?? []).filter((p) =>
-      showArchived ? true : !p.archived_at,
-    );
+    const list = (productsQuery.data ?? []).filter((p) => (showArchived ? true : !p.archived_at));
     const q = search.trim().toLowerCase();
     const filtered = q
-      ? list.filter(
-          (p) =>
-            p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q),
-        )
+      ? list.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q))
       : list;
     return [...filtered].sort((a, b) => {
       if (sort === "stock") return b.current_stock - a.current_stock;
@@ -290,6 +305,7 @@ function ProductsPage() {
                           id: p.id,
                           name: p.name,
                           sku: p.sku,
+                          category_id: p.category_id ?? NONE,
                           image_url: p.image_url ?? "",
                           min_stock: String(p.min_stock),
                           cost_amount: p.cost_amount ? String(p.cost_amount) : "",
@@ -308,7 +324,11 @@ function ProductsPage() {
                       onClick={() => setArchiveTarget(p as unknown as Product)}
                       aria-label={p.archived_at ? "Restore product" : "Archive product"}
                     >
-                      {p.archived_at ? <Undo2 className="size-4" /> : <Archive className="size-4" />}
+                      {p.archived_at ? (
+                        <Undo2 className="size-4" />
+                      ) : (
+                        <Archive className="size-4" />
+                      )}
                     </Button>
                     <Button
                       size="icon"
@@ -318,7 +338,6 @@ function ProductsPage() {
                     >
                       <Trash2 className="size-4 text-destructive" />
                     </Button>
-
                   </div>
                 </TableCell>
               </TableRow>
@@ -378,7 +397,10 @@ function ProductsPage() {
                 </div>
                 <div className="space-y-2">
                   <Label>Status</Label>
-                  <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
+                  <Select
+                    value={form.status}
+                    onValueChange={(v) => setForm({ ...form, status: v })}
+                  >
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -387,6 +409,35 @@ function ProductsPage() {
                       <SelectItem value="inactive">Inactive</SelectItem>
                     </SelectContent>
                   </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Category</Label>
+                  <Select
+                    value={form.category_id}
+                    onValueChange={(v) => setForm({ ...form, category_id: v })}
+                    disabled={categoriesQuery.isLoading || !!categoriesQuery.error}
+                  >
+                    <SelectTrigger>
+                      <SelectValue
+                        placeholder={
+                          categoriesQuery.isLoading ? "Loading categories…" : "Select category"
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>No category</SelectItem>
+                      {(categoriesQuery.data ?? []).map((category) => (
+                        <SelectItem key={category.id} value={category.id}>
+                          {category.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {categoriesQuery.error ? (
+                    <p className="text-xs text-destructive">Could not load categories.</p>
+                  ) : !categoriesQuery.isLoading && (categoriesQuery.data ?? []).length === 0 ? (
+                    <p className="text-xs text-muted-foreground">No categories available.</p>
+                  ) : null}
                 </div>
                 <div className="space-y-2">
                   <Label>Cost amount</Label>
@@ -491,7 +542,6 @@ function ProductsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
     </>
   );
 }
@@ -521,13 +571,7 @@ function useImageSrc(value: string) {
   return src;
 }
 
-function ImagePicker({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-}) {
+function ImagePicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const [uploading, setUploading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const src = useImageSrc(value);
