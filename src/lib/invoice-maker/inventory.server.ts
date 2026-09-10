@@ -23,6 +23,8 @@ export type InventoryProduct = {
   current_stock: number;
   cost_amount: number;
   cost_currency: string;
+  category_id: string | null;
+  category_name: string | null;
 };
 
 export type InventoryResult<T> =
@@ -108,6 +110,8 @@ export async function fetchProducts(): Promise<
     current_stock: Number(p.current_stock) || 0,
     cost_amount: Number(p.cost_amount) || 0,
     cost_currency: String(p.cost_currency ?? ""),
+    category_id: p.category_id ? String(p.category_id) : null,
+    category_name: p.category_name ? String(p.category_name) : null,
   }));
   return { ok: true, products };
 }

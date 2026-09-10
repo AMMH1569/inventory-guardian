@@ -19,6 +19,8 @@ export type InventoryProduct = {
   current_stock: number;
   cost_amount: number;
   cost_currency: string;
+  category_id: string | null;
+  category_name: string | null;
 };
 
 type Store = {
@@ -142,6 +144,7 @@ export function InventoryProductPicker({
                       />
                       <span className="flex-1 truncate">{p.name}</span>
                       <span className="ml-2 shrink-0 text-[10px] text-muted-foreground">
+                        {p.category_name ? `${p.category_name} · ` : ""}
                         {p.sku} · {p.current_stock} in stock
                       </span>
                     </CommandItem>

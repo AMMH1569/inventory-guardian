@@ -48,6 +48,8 @@ export type LineItem = {
   /** Display-only inventory reference data. */
   sku?: string;
   productName?: string;
+  /** Snapshotted category name for stable historical invoice rendering. */
+  categoryName?: string;
 };
 
 export type Invoice = {
