@@ -69,13 +69,10 @@ export const Route = createFileRoute("/_authenticated/products")({
   component: ProductsPage,
 });
 
-const NONE = "__none__";
-
 type FormState = {
   id?: string;
   name: string;
   sku: string;
-  category_id: string;
   image_url: string;
   min_stock: string;
   cost_amount: string;
@@ -87,7 +84,6 @@ type FormState = {
 const emptyForm: FormState = {
   name: "",
   sku: "",
-  category_id: NONE,
   image_url: "",
   min_stock: "0",
   cost_amount: "",
@@ -114,25 +110,11 @@ function ProductsPage() {
     },
   });
 
-  const categoriesQuery = useQuery({
-    queryKey: ["categories"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("categories")
-        .select("id, name")
-        .is("archived_at", null)
-        .order("name");
-      if (error) throw error;
-      return data ?? [];
-    },
-  });
-
   const save = useMutation({
     mutationFn: async (values: FormState) => {
       const payload = {
         name: values.name.trim(),
         sku: values.sku.trim(),
-        category_id: values.category_id === NONE ? null : values.category_id,
         image_url: values.image_url.trim() || null,
         min_stock: Number(values.min_stock) || 0,
         cost_amount: values.cost_amount ? Number(values.cost_amount) : null,
@@ -305,7 +287,6 @@ function ProductsPage() {
                           id: p.id,
                           name: p.name,
                           sku: p.sku,
-                          category_id: p.category_id ?? NONE,
                           image_url: p.image_url ?? "",
                           min_stock: String(p.min_stock),
                           cost_amount: p.cost_amount ? String(p.cost_amount) : "",
@@ -409,35 +390,6 @@ function ProductsPage() {
                       <SelectItem value="inactive">Inactive</SelectItem>
                     </SelectContent>
                   </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Category</Label>
-                  <Select
-                    value={form.category_id}
-                    onValueChange={(v) => setForm({ ...form, category_id: v })}
-                    disabled={categoriesQuery.isLoading || !!categoriesQuery.error}
-                  >
-                    <SelectTrigger>
-                      <SelectValue
-                        placeholder={
-                          categoriesQuery.isLoading ? "Loading categories…" : "Select category"
-                        }
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NONE}>No category</SelectItem>
-                      {(categoriesQuery.data ?? []).map((category) => (
-                        <SelectItem key={category.id} value={category.id}>
-                          {category.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {categoriesQuery.error ? (
-                    <p className="text-xs text-destructive">Could not load categories.</p>
-                  ) : !categoriesQuery.isLoading && (categoriesQuery.data ?? []).length === 0 ? (
-                    <p className="text-xs text-muted-foreground">No categories available.</p>
-                  ) : null}
                 </div>
                 <div className="space-y-2">
                   <Label>Cost amount</Label>
