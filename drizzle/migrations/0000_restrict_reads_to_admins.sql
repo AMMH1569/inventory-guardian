@@ -1,0 +1,12 @@
+DROP POLICY IF EXISTS "cat read" ON public.categories;
+CREATE POLICY "cat read" ON public.categories FOR SELECT TO authenticated USING (public.has_role(auth.uid(), 'admin'::public.app_role));
+DROP POLICY IF EXISTS "brand read" ON public.brands;
+CREATE POLICY "brand read" ON public.brands FOR SELECT TO authenticated USING (public.has_role(auth.uid(), 'admin'::public.app_role));
+DROP POLICY IF EXISTS "product read" ON public.products;
+CREATE POLICY "product read" ON public.products FOR SELECT TO authenticated USING (public.has_role(auth.uid(), 'admin'::public.app_role));
+DROP POLICY IF EXISTS "shop read" ON public.shops;
+CREATE POLICY "shop read" ON public.shops FOR SELECT TO authenticated USING (public.has_role(auth.uid(), 'admin'::public.app_role));
+DROP POLICY IF EXISTS "movement read" ON public.stock_movements;
+CREATE POLICY "movement read" ON public.stock_movements FOR SELECT TO authenticated USING (public.has_role(auth.uid(), 'admin'::public.app_role));
+DROP POLICY IF EXISTS "product images read" ON storage.objects;
+CREATE POLICY "product images read" ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'product-images' AND public.has_role(auth.uid(), 'admin'::public.app_role));
