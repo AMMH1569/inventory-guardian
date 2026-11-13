@@ -180,7 +180,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
             </div>
           )}
         </div>
-        <div className="w-80 space-y-3">
+        <div className="w-96 space-y-3">
           <Line label="Subtotal" value={fm(totals.subtotal)} />
           {totals.discount > 0 && (
             <Line label={`Discount (${invoice.discount}%)`} value={`- ${fm(totals.discount)}`} />
