@@ -24,6 +24,15 @@ type LooseDb = { from: (table: string) => any };
 const asJson = (value: unknown) => JSON.parse(JSON.stringify(value)) as any;
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function requireAdmin(context: { supabase: any; userId: string }) {
+  const { data, error } = await context.supabase
+    .from("user_roles").select("user_id")
+    .eq("user_id", context.userId).eq("role", "admin").maybeSingle();
+  if (error || !data) throw new Error("Unauthorized: Administrator access required");
+}
+
 async function collectSnapshot(admin: {
   from: (t: string) => {
     select: (c: string) => Promise<{ data: AnyRow[] | null; error: { message: string } | null }>;
@@ -73,7 +82,9 @@ export const setupAdmins = createServerFn({ method: "POST" })
       .from("profiles")
       .select("id", { count: "exact", head: true });
     if (countError) throw new Error(countError.message);
-    if ((count ?? 0) > 0) {
+    const { data: users, error: usersError } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1 });
+    if (usersError) throw new Error("Unable to verify setup state");
+    if ((count ?? 0) > 0 || (users?.users?.length ?? 0) > 0) {
       throw new Error("Admin accounts already exist. Sign in instead.");
     }
     for (const account of data.accounts) {
@@ -93,6 +104,7 @@ export const createBackup = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { backupType?: "manual" | "automatic" | "pre-restore" }) => input ?? {})
   .handler(async ({ data, context }) => {
+    await requireAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const backupType = data.backupType ?? "manual";
     const email = (context.claims as { email?: string } | null)?.email ?? null;
@@ -153,7 +165,8 @@ function toCsv(rows: AnyRow[]): string {
   const headers = Array.from(new Set(rows.flatMap((r) => Object.keys(r))));
   const escape = (v: unknown) => {
     if (v === null || v === undefined) return "";
-    const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    let s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [
@@ -170,6 +183,7 @@ export const downloadBackupArchive = createServerFn({ method: "POST" })
     return input;
   })
   .handler(async ({ data, context }) => {
+    await requireAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: backup, error } = await supabaseAdmin
       .from("backups")
@@ -232,7 +246,8 @@ export const downloadBackupArchive = createServerFn({ method: "POST" })
 export const verifyBackup = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { backupId: string }) => input)
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: backup, error } = await supabaseAdmin
       .from("backups")
@@ -264,6 +279,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
     return input;
   })
   .handler(async ({ data, context }) => {
+    await requireAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const email = (context.claims as { email?: string } | null)?.email ?? null;
     const { data: backup, error } = await supabaseAdmin
