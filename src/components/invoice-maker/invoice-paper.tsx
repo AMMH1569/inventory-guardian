@@ -190,11 +190,11 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           )}
           {totals.shipping > 0 && <Line label="Shipping fee" value={fm(totals.shipping)} />}
           {totals.delivery > 0 && <Line label="Delivery fee" value={fm(totals.delivery)} />}
-          <div className="flex items-baseline justify-between gap-4 border-t border-slate-200 pt-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-t border-slate-200 pt-4">
             <span className="whitespace-nowrap text-xs font-bold uppercase tracking-widest">
               Total Amount
             </span>
-            <span className="whitespace-nowrap font-serif text-2xl font-semibold tabular-nums">
+            <span className="ml-auto basis-full whitespace-nowrap text-right font-serif text-2xl font-semibold tabular-nums">
               {fm(totals.total)}
             </span>
           </div>
@@ -238,4 +238,3 @@ function Line({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
-
