@@ -130,6 +130,9 @@ export function InvoiceMakerPage() {
     setBusy(true);
     try {
       await generateInvoicePdf(printRef.current, invoice);
+    } catch (error) {
+      console.error("Invoice PDF export failed", error);
+      toast.error("Could not export the invoice PDF. Please try again or save it as images.");
     } finally {
       setBusy(false);
     }
@@ -139,7 +142,15 @@ export function InvoiceMakerPage() {
     if (!printRef.current || busy) return;
     setBusy(true);
     try {
-      await generateInvoiceImage(printRef.current, invoice);
+      const result = await generateInvoiceImage(printRef.current, invoice);
+      toast.success(
+        result.format === "zip"
+          ? `Saved ${result.pageCount} invoice pages as a ZIP of images.`
+          : "Invoice image saved."
+      );
+    } catch (error) {
+      console.error("Invoice image export failed", error);
+      toast.error("Could not save the invoice images. Please try again or download the PDF.");
     } finally {
       setBusy(false);
     }
@@ -157,6 +168,9 @@ export function InvoiceMakerPage() {
       setBusy(true);
       try {
         await generateInvoicePdf(node, dlRecord.invoice);
+      } catch (error) {
+        console.error("Invoice history PDF export failed", error);
+        if (!cancelled) toast.error("Could not export this invoice PDF. Please try again.");
       } finally {
         if (!cancelled) {
           setBusy(false);
@@ -662,7 +676,7 @@ export function InvoiceMakerPage() {
               <Save className="mr-2 h-4 w-4" /> {saving ? "Saving…" : "Save"}
             </Button>
 
-            <Button variant="outline" className="h-11" onClick={printInvoice}>
+            <Button variant="outline" className="h-11" onClick={printInvoice} disabled={busy}>
               <Printer className="h-4 w-4" />
             </Button>
           </div>

@@ -231,69 +231,115 @@ export function computeTotals(invoice: Invoice) {
  */
 export async function generateInvoicePdf(node: HTMLElement, invoice: Invoice) {
   const { default: html2canvas } = await import("html2canvas-pro");
-
-  const canvas = await html2canvas(node, {
-    scale: 2,
-    backgroundColor: "#ffffff",
-    useCORS: true,
-    logging: false,
-  });
-
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
+  const width = node.scrollWidth;
+  const height = Math.max(node.scrollHeight, Math.ceil(node.getBoundingClientRect().height));
+  if (!width || !height) throw new Error("The invoice has no content to export.");
 
-  // Height, in source-canvas pixels, that fits on one A4 page.
-  const sliceHeight = Math.floor((canvas.width * pageH) / pageW);
-  const pages = Math.max(1, Math.ceil(canvas.height / sliceHeight));
+  const pageCssHeight = (width * pageH) / pageW;
+  const pageCount = Math.max(1, Math.ceil(height / pageCssHeight));
 
-  for (let page = 0; page < pages; page++) {
-    const y = page * sliceHeight;
-    const h = Math.min(sliceHeight, canvas.height - y);
+  for (let page = 0; page < pageCount; page++) {
+    const y = page * pageCssHeight;
+    const pageHeight = Math.min(pageCssHeight, height - y);
+    const canvas = await html2canvas(node, {
+      x: 0,
+      y,
+      width,
+      height: pageHeight,
+      scale: 1.5,
+      backgroundColor: "#ffffff",
+      useCORS: true,
+      logging: false,
+    });
 
-    const slice = document.createElement("canvas");
-    slice.width = canvas.width;
-    slice.height = h;
-    const ctx = slice.getContext("2d");
-    if (!ctx) continue;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, slice.width, slice.height);
-    ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
-
-    if (page > 0) doc.addPage();
-    doc.addImage(
-      slice.toDataURL("image/jpeg", 0.95),
-      "JPEG",
-      0,
-      0,
-      pageW,
-      (h * pageW) / canvas.width
-    );
+    try {
+      const blob = await canvasToBlob(canvas, "image/jpeg", 0.92);
+      if (page > 0) doc.addPage();
+      doc.addImage(
+        new Uint8Array(await blob.arrayBuffer()),
+        "JPEG",
+        0,
+        0,
+        pageW,
+        (pageHeight * pageW) / width
+      );
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   }
 
   doc.save(`Invoice-${invoice.invoiceNumber || "draft"}.pdf`);
 }
 
-/** Downloads the rendered invoice paper as a high-resolution PNG. */
+/** Saves one-page invoices as PNGs and long invoices as a ZIP of page PNGs. */
 export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) {
   const { default: html2canvas } = await import("html2canvas-pro");
+  const width = node.scrollWidth;
+  const height = Math.max(node.scrollHeight, Math.ceil(node.getBoundingClientRect().height));
+  if (!width || !height) throw new Error("The invoice has no content to export.");
 
-  const canvas = await html2canvas(node, {
-    scale: 4,
-    backgroundColor: "#ffffff",
-    useCORS: true,
-    logging: false,
+  const pageCssHeight = (width * 297) / 210;
+  const pageCount = Math.max(1, Math.ceil(height / pageCssHeight));
+  const baseName = `Invoice-${invoice.invoiceNumber || "draft"}`;
+  const zip = pageCount > 1 ? new (await import("jszip")).default() : null;
+
+  for (let page = 0; page < pageCount; page++) {
+    const y = page * pageCssHeight;
+    const pageHeight = Math.min(pageCssHeight, height - y);
+    const canvas = await html2canvas(node, {
+      x: 0,
+      y,
+      width,
+      height: pageHeight,
+      scale: 2,
+      backgroundColor: "#ffffff",
+      useCORS: true,
+      logging: false,
+    });
+
+    try {
+      const blob = await canvasToBlob(canvas, "image/png");
+      if (zip) {
+        zip.file(`${baseName}-page-${String(page + 1).padStart(3, "0")}.png`, blob);
+      } else {
+        downloadBlob(blob, `${baseName}.png`);
+      }
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+
+  if (zip) {
+    const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
+    downloadBlob(blob, `${baseName}-pages.zip`);
+  }
+  return { pageCount, format: zip ? "zip" as const : "png" as const };
+}
+
+function canvasToBlob(
+  canvas: HTMLCanvasElement,
+  type: string,
+  quality?: number
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error("Could not encode an invoice page."))),
+      type,
+      quality
+    );
   });
+}
 
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/png")
-  );
-  if (!blob) throw new Error("Could not create the invoice image.");
-
+function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `Invoice-${invoice.invoiceNumber || "draft"}.png`;
+  link.download = filename;
   link.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
