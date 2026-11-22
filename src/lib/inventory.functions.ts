@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { claimInitialBootstrap, runInitialBootstrap } from "@/lib/bootstrap-state";
 
 export const BACKUP_TABLES = [
   "profiles",
@@ -24,14 +26,46 @@ type LooseDb = { from: (table: string) => any };
 const asJson = (value: unknown) => JSON.parse(JSON.stringify(value)) as any;
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function requireAdmin(context: { supabase: any; userId: string }) {
   const { data, error } = await context.supabase
-    .from("user_roles").select("user_id")
-    .eq("user_id", context.userId).eq("role", "admin").maybeSingle();
+    .from("user_roles")
+    .select("user_id")
+    .eq("user_id", context.userId)
+    .eq("role", "admin")
+    .maybeSingle();
   if (error || !data) throw new Error("Unauthorized: Administrator access required");
 }
+
+const accountInputSchema = z.object({
+  email: z.string().trim().email().max(320),
+  password: z.string().min(8).max(128),
+  fullName: z.string().trim().max(120).optional(),
+  role: z.enum(["admin", "staff"]),
+});
+
+const roleInputSchema = z.object({
+  userId: z.string().uuid(),
+  role: z.enum(["admin", "staff"]),
+});
+
+const statusInputSchema = z.object({
+  userId: z.string().uuid(),
+  status: z.enum(["active", "disabled"]),
+});
+
+const setupInputSchema = z.object({
+  bootstrapSecret: z.string().min(1),
+  accounts: z
+    .array(
+      z.object({
+        email: z.string().trim().email().max(320),
+        password: z.string().min(8).max(128),
+        fullName: z.string().trim().max(120).optional(),
+      }),
+    )
+    .length(2),
+});
 
 async function collectSnapshot(admin: {
   from: (t: string) => {
@@ -49,54 +83,261 @@ async function collectSnapshot(admin: {
   return { tables, counts };
 }
 
-/** Reports whether admin accounts already exist (no data exposed). */
+/** Reports whether an Admin role assignment exists (no account data exposed). */
 export const adminsExist = createServerFn({ method: "GET" }).handler(async () => {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { count, error } = await supabaseAdmin
-    .from("profiles")
-    .select("id", { count: "exact", head: true });
+    .from("user_roles")
+    .select("user_id", { count: "exact", head: true })
+    .eq("role", "admin");
   if (error) throw new Error(error.message);
   return { exists: (count ?? 0) > 0 };
 });
 
-/** Creates the two admin accounts. Only allowed while no accounts exist yet. */
+/**
+ * One-time bootstrap for a new deployment. The secret is configured server-side
+ * and is required because no authenticated administrator exists yet.
+ */
 export const setupAdmins = createServerFn({ method: "POST" })
-  .inputValidator(
-    (input: {
-      accounts: { email: string; password: string; fullName: string }[];
-    }) => {
-      if (!Array.isArray(input?.accounts) || input.accounts.length !== 2) {
-        throw new Error("Exactly two admin accounts are required");
-      }
-      for (const a of input.accounts) {
-        if (!a.email?.includes("@")) throw new Error("A valid email is required");
-        if (!a.password || a.password.length < 8)
-          throw new Error("Passwords must be at least 8 characters");
-      }
-      return input;
-    },
-  )
+  .inputValidator((input: unknown) => setupInputSchema.parse(input))
   .handler(async ({ data }) => {
+    const expectedSecret = process.env["INITIAL_ADMIN_SETUP_SECRET"];
+    if (!expectedSecret) {
+      throw new Error(
+        "Initial administrator setup is unavailable: bootstrap secret is not configured",
+      );
+    }
+    const { timingSafeEqual } = await import("node:crypto");
+    const supplied = new TextEncoder().encode(data.bootstrapSecret);
+    const expected = new TextEncoder().encode(expectedSecret);
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+      throw new Error("Unauthorized: Invalid bootstrap secret");
+    }
+
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: existingClaim, error: existingClaimError } = await supabaseAdmin
+      .from("admin_bootstrap_state")
+      .select("status")
+      .eq("id", 1)
+      .maybeSingle();
+    if (existingClaimError) throw new Error(existingClaimError.message);
+    if (existingClaim) {
+      throw new Error(`Initial Admin setup is already claimed (status: ${existingClaim.status}).`);
+    }
+
     const { count, error: countError } = await supabaseAdmin
       .from("profiles")
       .select("id", { count: "exact", head: true });
     if (countError) throw new Error(countError.message);
-    const { data: users, error: usersError } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1 });
+    const { data: users, error: usersError } = await supabaseAdmin.auth.admin.listUsers({
+      page: 1,
+      perPage: 1,
+    });
     if (usersError) throw new Error("Unable to verify setup state");
     if ((count ?? 0) > 0 || (users?.users?.length ?? 0) > 0) {
       throw new Error("Admin accounts already exist. Sign in instead.");
     }
-    for (const account of data.accounts) {
-      const { error } = await supabaseAdmin.auth.admin.createUser({
-        email: account.email,
-        password: account.password,
-        email_confirm: true,
-        user_metadata: { full_name: account.fullName || account.email },
-      });
-      if (error) throw new Error(error.message);
-    }
+
+    await claimInitialBootstrap(
+      async () =>
+        await supabaseAdmin
+          .from("admin_bootstrap_state")
+          .insert({ id: 1, status: "pending" })
+          .select("id")
+          .maybeSingle(),
+      async () =>
+        await supabaseAdmin
+          .from("admin_bootstrap_state")
+          .select("status")
+          .eq("id", 1)
+          .maybeSingle(),
+    );
+
+    const updateBootstrapStatus = async (
+      status: "completed" | "failed",
+      failureReason?: string,
+    ) => {
+      const { data: updated, error: updateError } = await supabaseAdmin
+        .from("admin_bootstrap_state")
+        .update({
+          status,
+          finished_at: new Date().toISOString(),
+          failure_reason: status === "failed" ? (failureReason ?? "Unknown setup failure") : null,
+        })
+        .eq("id", 1)
+        .eq("status", "pending")
+        .select("id")
+        .maybeSingle();
+      if (updateError) throw new Error(updateError.message);
+      if (!updated) throw new Error("Initial Admin bootstrap state is no longer pending");
+    };
+
+    await runInitialBootstrap(async () => {
+      const createdUserIds: string[] = [];
+      for (const account of data.accounts) {
+        const { data: created, error } = await supabaseAdmin.auth.admin.createUser({
+          email: account.email,
+          password: account.password,
+          email_confirm: true,
+          user_metadata: { full_name: account.fullName || account.email },
+        });
+        if (error) throw new Error(error.message);
+        if (!created.user)
+          throw new Error(`Supabase did not return the created user for ${account.email}`);
+        createdUserIds.push(created.user.id);
+
+        const { data: tracked, error: trackingError } = await supabaseAdmin
+          .from("admin_bootstrap_state")
+          .update({ created_user_ids: createdUserIds })
+          .eq("id", 1)
+          .eq("status", "pending")
+          .select("id")
+          .maybeSingle();
+        if (trackingError) throw new Error(trackingError.message);
+        if (!tracked) throw new Error("Could not record an initial Admin account for recovery");
+
+        const { error: roleError } = await supabaseAdmin.from("user_roles").insert({
+          user_id: created.user.id,
+          role: "admin",
+        });
+        if (roleError)
+          throw new Error(`Could not assign the initial Admin role: ${roleError.message}`);
+      }
+    }, updateBootstrapStatus);
+
     return { ok: true };
+  });
+
+/** Creates an account and explicitly grants its selected role to an Admin. */
+export const createAccount = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => accountInputSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: created, error: createError } = await supabaseAdmin.auth.admin.createUser({
+      email: data.email,
+      password: data.password,
+      email_confirm: true,
+      user_metadata: { full_name: data.fullName || data.email },
+    });
+    if (createError) throw new Error(`Could not create account: ${createError.message}`);
+    if (!created.user) throw new Error("Supabase did not return the created user");
+
+    const { error: roleError } = await supabaseAdmin.from("user_roles").insert({
+      user_id: created.user.id,
+      role: data.role,
+    });
+    if (roleError) {
+      const { error: roleCleanupError } = await supabaseAdmin
+        .from("user_roles")
+        .delete()
+        .eq("user_id", created.user.id);
+      const { error: userCleanupError } = await supabaseAdmin.auth.admin.deleteUser(
+        created.user.id,
+      );
+      const cleanupErrors = [
+        roleCleanupError ? `role cleanup failed: ${roleCleanupError.message}` : null,
+        userCleanupError ? `Auth cleanup failed: ${userCleanupError.message}` : null,
+      ].filter((message): message is string => message !== null);
+      const cleanupStatus =
+        cleanupErrors.length > 0
+          ? ` Account ${created.user.id} may require manual cleanup (${cleanupErrors.join("; ")}).`
+          : " The newly created account was rolled back.";
+      throw new Error(`Could not assign the requested role: ${roleError.message}.${cleanupStatus}`);
+    }
+
+    return { id: created.user.id, email: created.user.email, role: data.role };
+  });
+
+export const listAccounts = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await requireAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const [profilesResult, rolesResult] = await Promise.all([
+      supabaseAdmin
+        .from("profiles")
+        .select("id, email, full_name, account_status, created_at")
+        .order("created_at", { ascending: true }),
+      supabaseAdmin.from("user_roles").select("user_id, role"),
+    ]);
+    if (profilesResult.error) throw new Error(profilesResult.error.message);
+    if (rolesResult.error) throw new Error(rolesResult.error.message);
+    return (profilesResult.data ?? []).map((profile) => ({
+      ...profile,
+      role:
+        (rolesResult.data ?? []).find((row) => row.user_id === profile.id)?.role ?? "unassigned",
+    }));
+  });
+
+export const updateAccountRole = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => roleInputSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    if (data.userId === context.userId) {
+      throw new Error("You cannot change your own role");
+    }
+    const { error } = await context.supabase.rpc("update_account_role", {
+      _target_user_id: data.userId,
+      _requested_role: data.role,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true, role: data.role };
+  });
+
+export const updateAccountStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => statusInputSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    if (data.userId === context.userId) {
+      throw new Error("You cannot change your own account status");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    if (data.status === "disabled") {
+      const [activeProfiles, adminRoles] = await Promise.all([
+        supabaseAdmin
+          .from("profiles")
+          .select("id")
+          .eq("account_status", "active"),
+        supabaseAdmin
+          .from("user_roles")
+          .select("user_id")
+          .eq("role", "admin"),
+      ]);
+      if (activeProfiles.error) throw new Error(activeProfiles.error.message);
+      if (adminRoles.error) throw new Error(adminRoles.error.message);
+      const activeIds = new Set((activeProfiles.data ?? []).map((row) => row.id));
+      const activeAdminCount = (adminRoles.data ?? []).filter((row) => activeIds.has(row.user_id)).length;
+      const { data: targetRole } = await supabaseAdmin
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", data.userId)
+        .eq("role", "admin")
+        .maybeSingle();
+      if (targetRole && activeAdminCount <= 1) {
+        throw new Error("Cannot suspend the sole active Admin account");
+      }
+    }
+
+    const { error: profileError } = await supabaseAdmin
+      .from("profiles")
+      .update({ account_status: data.status })
+      .eq("id", data.userId);
+    if (profileError) throw new Error(profileError.message);
+    const { error: authError } = await supabaseAdmin.auth.admin.updateUserById(data.userId, {
+      ban_duration: data.status === "disabled" ? "876000h" : "none",
+    });
+    if (authError) {
+      await supabaseAdmin
+        .from("profiles")
+        .update({ account_status: data.status === "disabled" ? "active" : "disabled" })
+        .eq("id", data.userId);
+      throw new Error(`Could not update authentication status: ${authError.message}`);
+    }
+    return { ok: true, status: data.status };
   });
 
 /** Creates a protected, immutable backup snapshot of the whole business dataset. */
@@ -169,10 +410,9 @@ function toCsv(rows: AnyRow[]): string {
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  return [
-    headers.join(","),
-    ...rows.map((r) => headers.map((h) => escape(r[h])).join(",")),
-  ].join("\n");
+  return [headers.join(","), ...rows.map((r) => headers.map((h) => escape(r[h])).join(","))].join(
+    "\n",
+  );
 }
 
 /** Builds a downloadable ZIP (JSON snapshot + CSV per table + metadata). */
@@ -274,7 +514,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
   .inputValidator((input: { backupId: string; mode: "staging" | "full"; confirm?: string }) => {
     if (!input?.backupId) throw new Error("backupId is required");
     if (input.mode === "full" && input.confirm !== "RESTORE") {
-      throw new Error('Type RESTORE to confirm a full restore');
+      throw new Error("Type RESTORE to confirm a full restore");
     }
     return input;
   })
@@ -291,7 +531,14 @@ export const restoreBackup = createServerFn({ method: "POST" })
     const snapshot = backup.snapshot as { tables: Record<string, AnyRow[]> } | null;
     if (!snapshot?.tables) throw new Error("This backup no longer retains data.");
 
-    const restoreTables = ["categories", "brands", "shops", "products", "stock_movements", "invoice_deductions"];
+    const restoreTables = [
+      "categories",
+      "brands",
+      "shops",
+      "products",
+      "stock_movements",
+      "invoice_deductions",
+    ];
     const summary: Record<string, { in_backup: number; currently: number; restored?: number }> = {};
 
     for (const table of restoreTables) {
@@ -313,7 +560,12 @@ export const restoreBackup = createServerFn({ method: "POST" })
         version: APP_VERSION,
         record_counts: counts,
         total_records: Object.values(counts).reduce((a, b) => a + b, 0),
-        snapshot: asJson({ version: APP_VERSION, created_at: new Date().toISOString(), counts, tables }),
+        snapshot: asJson({
+          version: APP_VERSION,
+          created_at: new Date().toISOString(),
+          counts,
+          tables,
+        }),
         size_bytes: JSON.stringify(tables).length,
         created_by: context.userId,
         created_by_email: email,

@@ -1,9 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, Download, DatabaseBackup, RotateCcw, ShieldCheck, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  Download,
+  DatabaseBackup,
+  RotateCcw,
+  ShieldCheck,
+  XCircle,
+} from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -25,10 +32,28 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { downloadBlob, formatDateTime } from "@/lib/inventory";
 
 export const Route = createFileRoute("/_authenticated/backups")({
+  beforeLoad: async () => {
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) throw redirect({ to: "/auth" });
+    const { data: roleRows } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", data.user.id)
+      .eq("role", "admin")
+      .limit(1);
+    if (!roleRows?.length) throw redirect({ to: "/dashboard" });
+  },
   head: () => ({
     meta: [
       { title: "Backups & Recovery — Inventory Management System" },
@@ -75,7 +100,9 @@ function BackupsPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("backups")
-        .select("id, backup_type, status, total_records, size_bytes, created_at, created_by_email, error_message, snapshot")
+        .select(
+          "id, backup_type, status, total_records, size_bytes, created_at, created_by_email, error_message, snapshot",
+        )
         .order("created_at", { ascending: false })
         .limit(100);
       if (error) throw error;
@@ -304,7 +331,9 @@ function BackupsPage() {
             {(restoreEvents.data ?? []).map((r) => (
               <TableRow key={r.id}>
                 <TableCell>{formatDateTime(r.created_at)}</TableCell>
-                <TableCell className="text-muted-foreground">{r.performed_by_email ?? "—"}</TableCell>
+                <TableCell className="text-muted-foreground">
+                  {r.performed_by_email ?? "—"}
+                </TableCell>
                 <TableCell>{r.mode === "full" ? "Applied" : "Preview only"}</TableCell>
                 <TableCell>{r.status}</TableCell>
               </TableRow>
@@ -371,7 +400,9 @@ function BackupsPage() {
             </Button>
             <Button
               disabled={confirmText !== "RESTORE" || restore.isPending}
-              onClick={() => restoreTarget && restore.mutate({ id: restoreTarget.id, mode: "full" })}
+              onClick={() =>
+                restoreTarget && restore.mutate({ id: restoreTarget.id, mode: "full" })
+              }
             >
               {restore.isPending ? "Restoring…" : "Apply restore"}
             </Button>

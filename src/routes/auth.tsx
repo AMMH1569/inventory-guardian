@@ -40,7 +40,9 @@ function AuthPage() {
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [suspendedNotice, setSuspendedNotice] = useState(false);
   const [setupState, setSetupState] = useState({
+    bootstrapSecret: "",
     email1: "",
     password1: "",
     name1: "Admin One",
@@ -55,19 +57,44 @@ function AuthPage() {
   });
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) navigate({ to: "/dashboard", replace: true });
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!data.session) return;
+      const userId = data.session.user.id;
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("account_status")
+        .eq("id", userId)
+        .maybeSingle();
+      if (profile?.account_status === "disabled") {
+        await supabase.auth.signOut();
+        setSuspendedNotice(true);
+        return;
+      }
+      navigate({ to: "/dashboard", replace: true });
     });
   }, [navigate]);
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
     if (error) {
       toast.error(error.message);
       return;
+    }
+    const userId = data.user?.id;
+    if (userId) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("account_status")
+        .eq("id", userId)
+        .maybeSingle();
+      if (profile?.account_status === "disabled") {
+        await supabase.auth.signOut();
+        setSuspendedNotice(true);
+        return;
+      }
     }
     toast.success("Signed in");
     navigate({ to: "/dashboard", replace: true });
@@ -79,6 +106,7 @@ function AuthPage() {
     try {
       await runSetup({
         data: {
+          bootstrapSecret: setupState.bootstrapSecret,
           accounts: [
             {
               email: setupState.email1,
@@ -95,6 +123,7 @@ function AuthPage() {
       });
       toast.success("Both admin accounts created. You can sign in now.");
       setEmail(setupState.email1);
+      setSetupState((s) => ({ ...s, bootstrapSecret: "" }));
       await admins.refetch();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Setup failed");
@@ -114,11 +143,19 @@ function AuthPage() {
           </span>
           <div>
             <h1 className="text-lg font-semibold">Inventory Management System</h1>
-            <p className="text-sm text-muted-foreground">Administrator access</p>
+            <p className="text-sm text-muted-foreground">Admin & Staff access</p>
           </div>
         </div>
 
         <div className="panel p-6">
+          {suspendedNotice ? (
+            <div
+              role="alert"
+              className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              Your account has been suspended. Contact an administrator.
+            </div>
+          ) : null}
           {needsSetup ? (
             <>
               <p className="mb-4 flex gap-2 rounded-md bg-accent p-3 text-sm text-accent-foreground">
@@ -127,6 +164,22 @@ function AuthPage() {
                 that, this screen only ever offers sign in.
               </p>
               <form onSubmit={handleSetup} className="space-y-5">
+                <div className="space-y-2">
+                  <Label htmlFor="bootstrapSecret">One-time setup secret</Label>
+                  <Input
+                    id="bootstrapSecret"
+                    type="password"
+                    autoComplete="off"
+                    required
+                    value={setupState.bootstrapSecret}
+                    onChange={(e) =>
+                      setSetupState((s) => ({ ...s, bootstrapSecret: e.target.value }))
+                    }
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    This secret must be configured by the system administrator.
+                  </p>
+                </div>
                 {[1, 2].map((n) => (
                   <div key={n} className="space-y-3 rounded-md border border-border p-3">
                     <p className="text-sm font-medium">Admin account {n}</p>
@@ -186,7 +239,7 @@ function AuthPage() {
               <div>
                 <h2 className="text-base font-semibold">Sign in</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Administrator accounts only. There is no public sign up.
+                  Authorized Admin and Staff accounts only. There is no public sign up.
                 </p>
               </div>
               <div className="space-y-2">

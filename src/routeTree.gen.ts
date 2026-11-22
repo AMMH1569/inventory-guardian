@@ -22,6 +22,7 @@ import { Route as AuthenticatedInvoiceMakerRouteImport } from './routes/_authent
 import { Route as AuthenticatedProductsRouteImport } from './routes/_authenticated/products'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedShopsRouteImport } from './routes/_authenticated/shops'
+import { Route as AuthenticatedStaffManagementRouteImport } from './routes/_authenticated/staff-management'
 import { Route as AuthenticatedStockInRouteImport } from './routes/_authenticated/stock-in'
 import { Route as AuthenticatedStockOutRouteImport } from './routes/_authenticated/stock-out'
 import { Route as ApiPublicHooksAutoBackupRouteImport } from './routes/api/public/hooks/auto-backup'
@@ -94,6 +95,12 @@ const AuthenticatedShopsRoute = AuthenticatedShopsRouteImport.update({
   path: '/shops',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedStaffManagementRoute =
+  AuthenticatedStaffManagementRouteImport.update({
+    id: '/staff-management',
+    path: '/staff-management',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedStockInRoute = AuthenticatedStockInRouteImport.update({
   id: '/stock-in',
   path: '/stock-in',
@@ -142,6 +149,7 @@ export interface FileRoutesByFullPath {
   '/products': typeof AuthenticatedProductsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shops': typeof AuthenticatedShopsRoute
+  '/staff-management': typeof AuthenticatedStaffManagementRoute
   '/stock-in': typeof AuthenticatedStockInRoute
   '/stock-out': typeof AuthenticatedStockOutRoute
   '/api/public/hooks/auto-backup': typeof ApiPublicHooksAutoBackupRoute
@@ -162,6 +170,7 @@ export interface FileRoutesByTo {
   '/products': typeof AuthenticatedProductsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shops': typeof AuthenticatedShopsRoute
+  '/staff-management': typeof AuthenticatedStaffManagementRoute
   '/stock-in': typeof AuthenticatedStockInRoute
   '/stock-out': typeof AuthenticatedStockOutRoute
   '/api/public/hooks/auto-backup': typeof ApiPublicHooksAutoBackupRoute
@@ -184,6 +193,7 @@ export interface FileRoutesById {
   '/_authenticated/products': typeof AuthenticatedProductsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/shops': typeof AuthenticatedShopsRoute
+  '/_authenticated/staff-management': typeof AuthenticatedStaffManagementRoute
   '/_authenticated/stock-in': typeof AuthenticatedStockInRoute
   '/_authenticated/stock-out': typeof AuthenticatedStockOutRoute
   '/api/public/hooks/auto-backup': typeof ApiPublicHooksAutoBackupRoute
@@ -206,6 +216,7 @@ export interface FileRouteTypes {
     | '/products'
     | '/settings'
     | '/shops'
+    | '/staff-management'
     | '/stock-in'
     | '/stock-out'
     | '/api/public/hooks/auto-backup'
@@ -226,6 +237,7 @@ export interface FileRouteTypes {
     | '/products'
     | '/settings'
     | '/shops'
+    | '/staff-management'
     | '/stock-in'
     | '/stock-out'
     | '/api/public/hooks/auto-backup'
@@ -247,6 +259,7 @@ export interface FileRouteTypes {
     | '/_authenticated/products'
     | '/_authenticated/settings'
     | '/_authenticated/shops'
+    | '/_authenticated/staff-management'
     | '/_authenticated/stock-in'
     | '/_authenticated/stock-out'
     | '/api/public/hooks/auto-backup'
@@ -358,6 +371,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShopsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/staff-management': {
+      id: '/_authenticated/staff-management'
+      path: '/staff-management'
+      fullPath: '/staff-management'
+      preLoaderRoute: typeof AuthenticatedStaffManagementRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/stock-in': {
       id: '/_authenticated/stock-in'
       path: '/stock-in'
@@ -414,6 +434,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedProductsRoute: typeof AuthenticatedProductsRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedShopsRoute: typeof AuthenticatedShopsRoute
+  AuthenticatedStaffManagementRoute: typeof AuthenticatedStaffManagementRoute
   AuthenticatedStockInRoute: typeof AuthenticatedStockInRoute
   AuthenticatedStockOutRoute: typeof AuthenticatedStockOutRoute
 }
@@ -429,6 +450,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedProductsRoute: AuthenticatedProductsRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedShopsRoute: AuthenticatedShopsRoute,
+  AuthenticatedStaffManagementRoute: AuthenticatedStaffManagementRoute,
   AuthenticatedStockInRoute: AuthenticatedStockInRoute,
   AuthenticatedStockOutRoute: AuthenticatedStockOutRoute,
 }

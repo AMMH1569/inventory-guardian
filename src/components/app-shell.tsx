@@ -7,7 +7,6 @@ import {
   Package,
   Tag,
   Tags,
-
   Warehouse,
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -16,6 +15,7 @@ import {
   DatabaseBackup,
   Settings,
   FileText,
+  UserRoundCog,
   LogOut,
   Menu,
   X,
@@ -24,6 +24,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { AppRole } from "@/lib/app-role";
 
 const NAV = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -41,7 +42,7 @@ const NAV = [
   { to: "/invoice-maker", label: "Invoice Maker", icon: FileText },
 ] as const;
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, role }: { children: ReactNode; role: AppRole }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -85,7 +86,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
         <nav className="space-y-1 p-3">
-          {NAV.map((item) => (
+          {NAV.filter(
+            (item) => role === "admin" || (item.to !== "/settings" && item.to !== "/backups"),
+          ).map((item) => (
             <Link
               key={item.to}
               to={item.to}
@@ -100,6 +103,20 @@ export function AppShell({ children }: { children: ReactNode }) {
               {item.label}
             </Link>
           ))}
+          {role === "admin" ? (
+            <Link
+              to="/staff-management"
+              className={cn(
+                "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
+                pathname === "/staff-management"
+                  ? "bg-sidebar-primary text-sidebar-primary-foreground"
+                  : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+              )}
+            >
+              <UserRoundCog className="size-4" />
+              Staff Management
+            </Link>
+          ) : null}
         </nav>
       </aside>
 
@@ -118,7 +135,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="ml-auto flex items-center gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-medium leading-tight">{email ?? "Administrator"}</p>
-              <p className="text-xs text-muted-foreground">Administrator · shared data</p>
+              <p className="text-xs text-muted-foreground">
+                {role === "admin" ? "Administrator" : "Staff"} · shared data
+              </p>
             </div>
             <Button variant="outline" size="sm" onClick={signOut}>
               <LogOut className="size-4" /> Sign out
