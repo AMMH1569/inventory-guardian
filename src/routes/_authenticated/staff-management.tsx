@@ -9,6 +9,15 @@ import { PageHeader } from "@/components/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -25,6 +34,7 @@ import {
 } from "@/components/ui/table";
 import { formatDate } from "@/lib/inventory";
 import {
+  createAccount,
   listAccounts,
   updateAccountRole,
   updateAccountStatus,
@@ -45,9 +55,17 @@ export const Route = createFileRoute("/_authenticated/staff-management")({
 
 function StaffManagementPage() {
   const qc = useQueryClient();
+  const runCreateAccount = useServerFn(createAccount);
   const runUpdateRole = useServerFn(updateAccountRole);
   const runUpdateStatus = useServerFn(updateAccountStatus);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [accountDialogOpen, setAccountDialogOpen] = useState(false);
+  const [accountForm, setAccountForm] = useState({
+    email: "",
+    password: "",
+    fullName: "",
+    role: "staff" as "admin" | "staff",
+  });
 
   const accounts = useQuery({
     queryKey: ["accounts"],
@@ -57,6 +75,25 @@ function StaffManagementPage() {
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setCurrentUserId(data.user?.id ?? null));
   }, []);
+
+  const createAccountMutation = useMutation({
+    mutationFn: () =>
+      runCreateAccount({
+        data: {
+          email: accountForm.email,
+          password: accountForm.password,
+          fullName: accountForm.fullName || undefined,
+          role: accountForm.role,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Account created");
+      setAccountDialogOpen(false);
+      setAccountForm({ email: "", password: "", fullName: "", role: "staff" });
+      qc.invalidateQueries({ queryKey: ["accounts"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
 
   const roleMutation = useMutation({
     mutationFn: (input: { userId: string; role: "admin" | "staff" }) =>
@@ -88,7 +125,97 @@ function StaffManagementPage() {
       <PageHeader
         title="Staff Management"
         description="Manage account roles and account access."
+        actions={
+          <Button onClick={() => setAccountDialogOpen(true)}>
+            Add account
+          </Button>
+        }
       />
+      <Dialog open={accountDialogOpen} onOpenChange={setAccountDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add staff account</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-4 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="account-full-name">Full name</Label>
+              <Input
+                id="account-full-name"
+                value={accountForm.fullName}
+                onChange={(event) =>
+                  setAccountForm({ ...accountForm, fullName: event.target.value })
+                }
+                autoComplete="name"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="account-email">Email</Label>
+              <Input
+                id="account-email"
+                type="email"
+                required
+                value={accountForm.email}
+                onChange={(event) =>
+                  setAccountForm({ ...accountForm, email: event.target.value })
+                }
+                autoComplete="username"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="account-password">Password</Label>
+              <Input
+                id="account-password"
+                type="password"
+                required
+                minLength={8}
+                value={accountForm.password}
+                onChange={(event) =>
+                  setAccountForm({ ...accountForm, password: event.target.value })
+                }
+                autoComplete="new-password"
+              />
+              <p className="text-xs text-muted-foreground">
+                Minimum 8 characters. Share these credentials securely with the user.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label>Role</Label>
+              <Select
+                value={accountForm.role}
+                onValueChange={(role: "admin" | "staff") =>
+                  setAccountForm({ ...accountForm, role })
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="staff">Staff</SelectItem>
+                  <SelectItem value="admin">Admin</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setAccountDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => createAccountMutation.mutate()}
+              disabled={
+                createAccountMutation.isPending ||
+                !accountForm.email ||
+                accountForm.password.length < 8
+              }
+            >
+              {createAccountMutation.isPending ? "Creating…" : "Create account"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div className="panel overflow-x-auto">
         <Table>
           <TableHeader>
