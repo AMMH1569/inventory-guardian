@@ -56,6 +56,7 @@ import {
 
 const today = () => new Date().toISOString().slice(0, 10);
 const uid = () => Math.random().toString(36).slice(2, 9);
+const DEFAULT_LOGO_URL = "/42-united-logo.jpg";
 
 function createFreshInvoice(settings: InvoiceSettings): Invoice {
   return {
@@ -67,7 +68,7 @@ function createFreshInvoice(settings: InvoiceSettings): Invoice {
     taxRate: settings.defaultTaxRate,
     fromName: "",
     fromDetails: "",
-    logoUrl: "",
+    logoUrl: DEFAULT_LOGO_URL,
     toName: "",
     toDetails: "",
     items: [{ id: uid(), description: "", quantity: 1, unit: settings.defaultUnit, rate: 0 }],
