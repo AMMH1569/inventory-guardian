@@ -42,7 +42,7 @@ export async function refreshInventoryProducts() {
   if (cache.loading) return;
   emit({ loading: true, error: null });
   try {
-    const res: any = await listInventoryProducts();
+    const res = await listInventoryProducts({});
     if (res?.ok) emit({ products: res.products ?? [], loading: false, loaded: true, error: null });
     else
       emit({
@@ -50,8 +50,14 @@ export async function refreshInventoryProducts() {
         loaded: true,
         error: res?.error ?? "Could not load inventory products.",
       });
-  } catch {
-    emit({ loading: false, loaded: true, error: "Could not load inventory products." });
+  } catch (error) {
+    console.error("Could not load inventory products", error);
+    const detail = error instanceof Error ? error.message : "Unknown error";
+    emit({
+      loading: false,
+      loaded: true,
+      error: `Could not load inventory products: ${detail}`,
+    });
   }
 }
 
@@ -90,6 +96,21 @@ export function InventoryProductPicker({
 
   return (
     <div className="space-y-1">
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] uppercase text-muted-foreground">Inventory product</span>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="h-7 w-7"
+          aria-label="Reload inventory products"
+          title="Reload inventory products"
+          disabled={loading}
+          onClick={() => void refreshInventoryProducts()}
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+        </Button>
+      </div>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
@@ -109,15 +130,16 @@ export function InventoryProductPicker({
           <Command>
             <CommandInput placeholder="Search products…" className="h-9" />
             <CommandList>
-              {loading && (
+              {loading && products.length === 0 && (
                 <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading inventory…
                 </div>
               )}
-              {!loading && error && (
+              {!loading && error && products.length === 0 && (
                 <div className="space-y-2 p-3 text-xs text-destructive">
                   <p>{error}</p>
                   <Button
+                    type="button"
                     size="sm"
                     variant="outline"
                     className="h-7 text-xs"
@@ -127,8 +149,30 @@ export function InventoryProductPicker({
                   </Button>
                 </div>
               )}
-              {!loading && !error && <CommandEmpty>No products found.</CommandEmpty>}
-              {!loading && !error && (
+              {error && products.length > 0 && (
+                <div className="space-y-2 p-3 text-xs text-destructive">
+                  <p>{error} Showing previously loaded products.</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    disabled={loading}
+                    onClick={() => void refreshInventoryProducts()}
+                  >
+                    <RefreshCw className="mr-1 h-3 w-3" /> Retry
+                  </Button>
+                </div>
+              )}
+              {loading && products.length > 0 && (
+                <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Refreshing inventory…
+                </div>
+              )}
+              {!loading && !error && products.length === 0 && (
+                <CommandEmpty>No products found.</CommandEmpty>
+              )}
+              {products.length > 0 && (
                 <CommandGroup>
                   {products.map((p) => (
                     <CommandItem

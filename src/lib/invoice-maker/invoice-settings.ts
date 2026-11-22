@@ -26,6 +26,44 @@ export type InvoiceSettings = {
   accentColor: string; // hex
 };
 
+export type PaymentMethod = {
+  id: string;
+  label: string;
+  accountName: string;
+  accountNumber: string;
+};
+
+export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
+  {
+    id: "kbz-special",
+    label: "KBZ Special",
+    accountName: "Yamin Shwe Sin Kyaw",
+    accountNumber: "20913720900190501",
+  },
+  {
+    id: "kbz-pay",
+    label: "KBZ Pay",
+    accountName: "Yamin Shwe Sin Kyaw",
+    accountNumber: "095203082",
+  },
+  {
+    id: "aya-pay",
+    label: "AYA Pay",
+    accountName: "Yamin Shwe Sin Kyaw",
+    accountNumber: "095203082",
+  },
+  {
+    id: "aya-special",
+    label: "AYA Special",
+    accountName: "Yamin Shwe Sin Kyaw",
+    accountNumber: "40029192102",
+  },
+];
+
+export function formatPaymentMethod(method: PaymentMethod) {
+  return `${method.label}\nAccount name: ${method.accountName}\nAccount number: ${method.accountNumber}`;
+}
+
 export const MYANMAR_FONTS = ["Noto Sans Myanmar", "Padauk", "Noto Serif Myanmar"];
 export const ENGLISH_FONTS = ["Inter", "Lora", "Georgia", "Helvetica"];
 

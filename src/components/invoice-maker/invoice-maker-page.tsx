@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +25,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   CURRENCIES,
   CURRENCY_CODES,
   UNITS,
@@ -40,10 +49,17 @@ import {
 } from "@/lib/invoice-maker/invoice-pdf";
 import {
   DEFAULT_SETTINGS,
+  DEFAULT_PAYMENT_METHODS,
+  formatPaymentMethod,
   formatInvoiceNumber,
+  type PaymentMethod,
   useInvoiceSettings,
   type InvoiceSettings,
 } from "@/lib/invoice-maker/invoice-settings";
+import {
+  addInvoicePaymentMethod,
+  listInvoicePaymentMethods,
+} from "@/lib/invoice-maker/payment-methods.functions";
 import { InvoiceSettingsDialog } from "@/components/invoice-maker/invoice-settings-dialog";
 import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
 import { InvoicePaper, PAPER_H, PAPER_W, formatDate } from "@/components/invoice-maker/invoice-paper";
@@ -81,10 +97,19 @@ function createFreshInvoice(settings: InvoiceSettings): Invoice {
 }
 
 export function InvoiceMakerPage() {
+  const qc = useQueryClient();
   const { settings, save, loaded } = useInvoiceSettings();
   const { records, save: saveToHistory, update: updateHistoryRecord, remove: removeFromHistory } =
     useInvoiceHistory();
+  const runListPaymentMethods = useServerFn(listInvoicePaymentMethods);
+  const runAddPaymentMethod = useServerFn(addInvoicePaymentMethod);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paymentMethodDialogOpen, setPaymentMethodDialogOpen] = useState(false);
+  const [paymentMethodDraft, setPaymentMethodDraft] = useState({
+    label: "",
+    accountName: "",
+    accountNumber: "",
+  });
   const [view, setView] = useState<"editor" | "history">("editor");
   const [dlRecord, setDlRecord] = useState<HistoryRecord | null>(null);
   const dlRef = useRef<HTMLDivElement>(null);
@@ -94,10 +119,21 @@ export function InvoiceMakerPage() {
   const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const paymentMethodsQuery = useQuery({
+    queryKey: ["invoice-payment-methods"],
+    queryFn: () => runListPaymentMethods({}),
+  });
+  const paymentMethods = useMemo(
+    () => [...DEFAULT_PAYMENT_METHODS, ...(paymentMethodsQuery.data ?? [])],
+    [paymentMethodsQuery.data],
+  );
 
   const [invoice, setInvoice] = useState<Invoice>(() =>
     createFreshInvoice(DEFAULT_SETTINGS)
   );
+  const selectedPaymentMethod =
+    paymentMethods.find((method) => formatPaymentMethod(method) === invoice.paymentDetails)?.id ??
+    "custom";
 
   const applied = useRef(false);
   // Apply saved admin defaults to the (still untouched) draft invoice.
@@ -116,6 +152,21 @@ export function InvoiceMakerPage() {
 
   const set = <K extends keyof Invoice>(key: K, value: Invoice[K]) =>
     setInvoice((p) => ({ ...p, [key]: value }));
+
+  const addPaymentMethodMutation = useMutation({
+    mutationFn: async (method: PaymentMethod) => {
+      await runAddPaymentMethod({ data: method });
+      return method;
+    },
+    onSuccess: (method) => {
+      toast.success("Payment method added");
+      void qc.invalidateQueries({ queryKey: ["invoice-payment-methods"] });
+      set("paymentDetails", formatPaymentMethod(method));
+      setPaymentMethodDialogOpen(false);
+      setPaymentMethodDraft({ label: "", accountName: "", accountNumber: "" });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
 
   const updateItem = (id: string, patch: Partial<LineItem>) =>
     setInvoice((p) => ({
@@ -457,7 +508,6 @@ export function InvoiceMakerPage() {
               {invoice.items.map((item) => (
                 <div key={item.id} className="rounded-xl border border-border bg-background p-4">
                   <div className="mb-3">
-                    <Label className="text-[10px] uppercase text-muted-foreground">Product</Label>
                     <div className="mt-1">
                       <InventoryProductPicker
                         value={item.inventoryProductId}
@@ -632,9 +682,43 @@ export function InvoiceMakerPage() {
             </h2>
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Payment Details</Label>
+              <div className="flex gap-2">
+                <Select
+                  value={selectedPaymentMethod}
+                  onValueChange={(id) => {
+                    const method = paymentMethods.find((item) => item.id === id);
+                    if (method) set("paymentDetails", formatPaymentMethod(method));
+                  }}
+                >
+                  <SelectTrigger className="h-10 min-w-0 flex-1">
+                    <SelectValue placeholder="Choose a saved payment method" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="custom">Manual / custom details</SelectItem>
+                    {paymentMethods.map((method) => (
+                      <SelectItem key={method.id} value={method.id}>
+                        {method.label} · {method.accountNumber}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => setPaymentMethodDialogOpen(true)}
+                >
+                  <Plus className="mr-1 h-4 w-4" /> Add
+                </Button>
+              </div>
+              {paymentMethodsQuery.isError && (
+                <p className="text-xs text-destructive">
+                  Could not load shared payment methods: {paymentMethodsQuery.error.message}
+                </p>
+              )}
               <Textarea
                 rows={3}
-                placeholder="Bank name, account no., PayNow / KBZPay"
+                placeholder="Select a saved method or enter custom payment details"
                 value={invoice.paymentDetails}
                 onChange={(e) => set("paymentDetails", e.target.value)}
               />
@@ -649,6 +733,77 @@ export function InvoiceMakerPage() {
               />
             </div>
           </section>
+
+          <Dialog open={paymentMethodDialogOpen} onOpenChange={setPaymentMethodDialogOpen}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Add shared payment method</DialogTitle>
+              </DialogHeader>
+              <div className="grid gap-4 py-2">
+                <div className="space-y-2">
+                  <Label htmlFor="payment-method-label">Payment method name</Label>
+                  <Input
+                    id="payment-method-label"
+                    placeholder="KBZ Pay"
+                    value={paymentMethodDraft.label}
+                    onChange={(event) =>
+                      setPaymentMethodDraft({ ...paymentMethodDraft, label: event.target.value })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="payment-account-name">Account holder</Label>
+                  <Input
+                    id="payment-account-name"
+                    value={paymentMethodDraft.accountName}
+                    onChange={(event) =>
+                      setPaymentMethodDraft({
+                        ...paymentMethodDraft,
+                        accountName: event.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="payment-account-number">Account number</Label>
+                  <Input
+                    id="payment-account-number"
+                    value={paymentMethodDraft.accountNumber}
+                    onChange={(event) =>
+                      setPaymentMethodDraft({
+                        ...paymentMethodDraft,
+                        accountNumber: event.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Payment methods are shared with all Admin and Staff accounts.
+                </p>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setPaymentMethodDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  disabled={
+                    addPaymentMethodMutation.isPending ||
+                    !paymentMethodDraft.label.trim() ||
+                    !paymentMethodDraft.accountName.trim() ||
+                    !paymentMethodDraft.accountNumber.trim()
+                  }
+                  onClick={() =>
+                    addPaymentMethodMutation.mutate({
+                      id: crypto.randomUUID(),
+                      ...paymentMethodDraft,
+                    })
+                  }
+                >
+                  {addPaymentMethodMutation.isPending ? "Adding…" : "Add payment method"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
 
           <div className="flex gap-3">
             <Button

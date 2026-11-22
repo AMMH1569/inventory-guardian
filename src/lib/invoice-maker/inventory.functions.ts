@@ -36,16 +36,23 @@ async function requireInvoiceAdmin(context: InvoiceAuthContext) {
   if (error || !data) throw new Error("Unauthorized: Administrator access required");
 }
 
+async function requireInvoiceStaffOrAdmin(context: InvoiceAuthContext) {
+  const { data, error } = await context.supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", context.userId)
+    .in("role", ["admin", "staff"])
+    .limit(1);
+  if (error) throw new Error(`Could not verify invoice access: ${error.message}`);
+  if (!data?.length) throw new Error("Unauthorized: Staff or Administrator access required");
+}
+
 export const listInventoryProducts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await requireInvoiceAdmin(context);
-    try {
-      const { fetchProducts } = await server();
-      return await fetchProducts();
-    } catch {
-      return missingKey;
-    }
+    await requireInvoiceStaffOrAdmin(context);
+    const { fetchProducts } = await server();
+    return await fetchProducts();
   });
 
 const lineSchema = z.object({
