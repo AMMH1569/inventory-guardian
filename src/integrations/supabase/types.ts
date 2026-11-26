@@ -394,6 +394,7 @@ export type Database = {
           carry_fee: number;
           carry_fee_currency: string | null;
           carry_fee_note: string | null;
+          customer_name: string | null;
           created_at: string;
           created_by: string | null;
           currency: string;
@@ -421,6 +422,7 @@ export type Database = {
           carry_fee?: number;
           carry_fee_currency?: string | null;
           carry_fee_note?: string | null;
+          customer_name?: string | null;
           created_at?: string;
           created_by?: string | null;
           currency?: string;
@@ -448,6 +450,7 @@ export type Database = {
           carry_fee?: number;
           carry_fee_currency?: string | null;
           carry_fee_note?: string | null;
+          customer_name?: string | null;
           created_at?: string;
           created_by?: string | null;
           currency?: string;
@@ -562,6 +565,7 @@ export type Database = {
           _carry_fee: number;
           _carry_fee_currency: string;
           _carry_fee_note: string;
+          _customer_name?: string | null;
           _currency: string;
           _direction: string;
           _movement_date: string;
@@ -581,6 +585,7 @@ export type Database = {
           carry_fee: number;
           carry_fee_currency: string | null;
           carry_fee_note: string | null;
+          customer_name: string | null;
           created_at: string;
           created_by: string | null;
           currency: string;

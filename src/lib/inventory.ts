@@ -46,6 +46,7 @@ export type Movement = {
   order_fee_note: string | null;
   supplier: string | null;
   shop_id: string | null;
+  customer_name: string | null;
   payment_status: "PAID" | "UNPAID" | null;
   note: string | null;
   movement_date: string;

@@ -87,8 +87,11 @@ function HistoryPage() {
       Array.from(
         new Map(
           (movements.data ?? [])
-            .filter((m) => m.shop_id && m.shops?.name)
-            .map((m) => [m.shop_id as string, m.shops!.name]),
+            .flatMap((m) => {
+              if (m.shop_id && m.shops?.name) return [[m.shop_id, m.shops.name]];
+              if (m.customer_name) return [[`customer:${m.customer_name}`, m.customer_name]];
+              return [];
+            }),
         ),
       ),
     [movements.data],
@@ -122,7 +125,13 @@ function HistoryPage() {
     return (movements.data ?? []).filter((m) => {
       if (date && m.movement_date !== date) return false;
       if (month && !m.movement_date.startsWith(month)) return false;
-      if (shop !== ALL && m.shop_id !== shop) return false;
+      if (shop !== ALL) {
+        if (shop.startsWith("customer:")) {
+          if (m.customer_name !== shop.slice("customer:".length)) return false;
+        } else if (m.shop_id !== shop) {
+          return false;
+        }
+      }
       if (product !== ALL && m.product_id !== product) return false;
       if (direction !== ALL && m.direction !== direction) return false;
       if (payment !== ALL && m.payment_status !== payment) return false;
@@ -141,7 +150,7 @@ function HistoryPage() {
       sku: m.products?.sku ?? "",
       quantity: m.quantity,
       direction: m.direction,
-      shop: m.shops?.name ?? "",
+      shop: m.shops?.name ?? m.customer_name ?? "",
       currency: m.currency,
       unit_price: m.unit_price ?? "",
       carry_fee: m.carry_fee,
@@ -218,13 +227,13 @@ function HistoryPage() {
               <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
             </div>
             <div>
-              <Label className="mb-1.5 block text-xs">Shop</Label>
+              <Label className="mb-1.5 block text-xs">Shop or customer</Label>
               <Select value={shop} onValueChange={setShop}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={ALL}>All shops</SelectItem>
+                  <SelectItem value={ALL}>All recipients</SelectItem>
                   {shops.map(([id, name]) => (
                     <SelectItem key={id} value={id}>
                       {name}
@@ -337,7 +346,7 @@ function HistoryPage() {
                       {m.direction === "IN" ? "+" : "−"}
                       {m.quantity}
                     </TableCell>
-                    <TableCell>{m.shops?.name ?? "—"}</TableCell>
+                    <TableCell>{m.shops?.name ?? m.customer_name ?? "—"}</TableCell>
                     <TableCell className="text-right">{money(m.unit_price, m.currency)}</TableCell>
                     <TableCell>
                       {m.payment_status ? (

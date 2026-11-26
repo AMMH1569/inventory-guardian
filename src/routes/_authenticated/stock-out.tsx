@@ -51,6 +51,7 @@ export const Route = createFileRoute("/_authenticated/stock-out")({
 const empty = {
   product_id: "",
   shop_id: "",
+  customer_name: "",
   quantity: "1",
   currency: "USD" as Currency,
   unit_price: "",
@@ -109,7 +110,8 @@ function StockOutPage() {
   const submit = useMutation({
     mutationFn: async () => {
       if (!form.product_id) throw new Error("Choose a product");
-      if (!form.shop_id) throw new Error("Choose a shop");
+      if (!form.shop_id && !form.customer_name.trim())
+        throw new Error("Choose a shop or enter a customer name");
       const quantity = Number(form.quantity);
       if (!Number.isInteger(quantity) || quantity <= 0)
         throw new Error("Quantity must be a whole number above zero");
@@ -126,7 +128,8 @@ function StockOutPage() {
         _order_fee_currency: null,
         _order_fee_note: null,
         _supplier: null,
-        _shop_id: form.shop_id,
+        _shop_id: form.shop_id || null,
+        _customer_name: form.shop_id ? null : form.customer_name.trim() || null,
         _payment_status: form.payment_status,
         _note: form.note || null,
         _movement_date: form.movement_date,
@@ -180,22 +183,29 @@ function StockOutPage() {
           }}
         >
           <div className="space-y-2">
-            <Label>Shop</Label>
-            <Select value={form.shop_id} onValueChange={(v) => setForm({ ...form, shop_id: v })}>
-              <SelectTrigger>
-                <SelectValue placeholder="Choose a shop" />
-              </SelectTrigger>
-              <SelectContent>
-                {(shops.data ?? []).map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {(shops.data ?? []).length === 0 ? (
-              <p className="text-xs text-muted-foreground">Add a shop first on the Shops page.</p>
-            ) : null}
+            <Label htmlFor="stock-out-recipient">Shop or customer</Label>
+            <Input
+              id="stock-out-recipient"
+              list="stock-out-shops"
+              placeholder="Select a shop or type a customer name"
+              value={form.customer_name}
+              onChange={(event) => {
+                const customerName = event.target.value;
+                const matchingShop = (shops.data ?? []).find(
+                  (shop) => shop.name.toLowerCase() === customerName.trim().toLowerCase(),
+                );
+                setForm({
+                  ...form,
+                  customer_name: customerName,
+                  shop_id: matchingShop?.id ?? "",
+                });
+              }}
+            />
+            <datalist id="stock-out-shops">
+              {(shops.data ?? []).map((shop) => (
+                <option key={shop.id} value={shop.name} />
+              ))}
+            </datalist>
           </div>
 
           <div className="space-y-2">
@@ -334,7 +344,7 @@ function StockOutPage() {
               {(recent.data ?? []).map((m) => (
                 <TableRow key={m.id}>
                   <TableCell>{formatDate(m.movement_date)}</TableCell>
-                  <TableCell>{m.shops?.name ?? "—"}</TableCell>
+                  <TableCell>{m.shops?.name ?? m.customer_name ?? "—"}</TableCell>
                   <TableCell className="font-medium">{m.products?.name ?? "—"}</TableCell>
                   <TableCell className="text-right">−{m.quantity}</TableCell>
                   <TableCell className="text-right">{money(m.unit_price, m.currency)}</TableCell>
@@ -370,7 +380,7 @@ function StockOutPage() {
             <AlertDialogTitle>Confirm this stock adjustment</AlertDialogTitle>
             <AlertDialogDescription>
               {form.quantity} × {selected?.name ?? "item"} will leave your inventory and be recorded
-              against the selected shop as {form.payment_status}.
+              against {form.customer_name || "the selected shop"} as {form.payment_status}.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

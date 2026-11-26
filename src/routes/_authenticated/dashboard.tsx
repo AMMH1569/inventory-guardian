@@ -236,6 +236,7 @@ type Row = {
   currency: string;
   movement_date: string;
   payment_status: string | null;
+  customer_name: string | null;
   products: { name: string; sku: string } | null;
   shops: { name: string } | null;
 };
@@ -252,7 +253,9 @@ function MovementList({ rows, kind }: { rows: Row[]; kind: "IN" | "OUT" }) {
             <p className="truncate font-medium">{r.products?.name ?? "—"}</p>
             <p className="text-xs text-muted-foreground">
               {formatDate(r.movement_date)}
-              {r.shops?.name ? ` · ${r.shops.name}` : ""}
+              {r.shops?.name ?? r.customer_name
+                ? ` · ${r.shops?.name ?? r.customer_name}`
+                : ""}
             </p>
           </div>
           <div className="flex items-center gap-3">
