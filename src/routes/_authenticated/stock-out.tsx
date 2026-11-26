@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowUpFromLine } from "lucide-react";
+import { ArrowUpFromLine, Check, ChevronDown } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -12,6 +12,15 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -65,6 +74,8 @@ function StockOutPage() {
   const qc = useQueryClient();
   const [form, setForm] = useState({ ...empty });
   const [confirming, setConfirming] = useState(false);
+  const [recipientPickerOpen, setRecipientPickerOpen] = useState(false);
+  const [recipientSearch, setRecipientSearch] = useState("");
 
   const products = useQuery({
     queryKey: ["products-active"],
@@ -140,6 +151,8 @@ function StockOutPage() {
     onSuccess: () => {
       toast.success("Stock Out recorded");
       setForm({ ...empty });
+      setRecipientSearch("");
+      setRecipientPickerOpen(false);
       setConfirming(false);
       qc.invalidateQueries();
     },
@@ -184,28 +197,105 @@ function StockOutPage() {
         >
           <div className="space-y-2">
             <Label htmlFor="stock-out-recipient">Shop or customer</Label>
-            <Input
-              id="stock-out-recipient"
-              list="stock-out-shops"
-              placeholder="Select a shop or type a customer name"
-              value={form.customer_name}
-              onChange={(event) => {
-                const customerName = event.target.value;
-                const matchingShop = (shops.data ?? []).find(
-                  (shop) => shop.name.toLowerCase() === customerName.trim().toLowerCase(),
-                );
-                setForm({
-                  ...form,
-                  customer_name: customerName,
-                  shop_id: matchingShop?.id ?? "",
-                });
+            <Popover
+              open={recipientPickerOpen}
+              onOpenChange={(open) => {
+                setRecipientPickerOpen(open);
+                if (open) setRecipientSearch(form.customer_name);
               }}
-            />
-            <datalist id="stock-out-shops">
-              {(shops.data ?? []).map((shop) => (
-                <option key={shop.id} value={shop.name} />
-              ))}
-            </datalist>
+            >
+              <PopoverTrigger asChild>
+                <Button
+                  id="stock-out-recipient"
+                  type="button"
+                  variant="outline"
+                  role="combobox"
+                  aria-expanded={recipientPickerOpen}
+                  className="w-full justify-between font-normal"
+                >
+                  <span className={form.customer_name ? "truncate" : "truncate text-muted-foreground"}>
+                    {form.customer_name || "Choose a shop or type a customer name"}
+                  </span>
+                  <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                className="w-[--radix-popover-trigger-width] p-0"
+                align="start"
+              >
+                <Command shouldFilter>
+                  <CommandInput
+                    placeholder="Search shops or type a customer name..."
+                    value={recipientSearch}
+                    onValueChange={(value) => {
+                      setRecipientSearch(value);
+                      const matchingShop = (shops.data ?? []).find(
+                        (shop) => shop.name.toLowerCase() === value.trim().toLowerCase(),
+                      );
+                      setForm({
+                        ...form,
+                        customer_name: value,
+                        shop_id: matchingShop?.id ?? "",
+                      });
+                    }}
+                  />
+                  <CommandList>
+                    <CommandEmpty>
+                      {recipientSearch.trim()
+                        ? "No matching shops. Use the typed customer name below."
+                        : "No shops found. Type a customer name above."}
+                    </CommandEmpty>
+                    {(shops.data ?? []).length > 0 && (
+                      <CommandGroup heading="Shops">
+                        {(shops.data ?? []).map((shop) => (
+                          <CommandItem
+                            key={shop.id}
+                            value={shop.name}
+                            onSelect={() => {
+                              setForm({
+                                ...form,
+                                customer_name: shop.name,
+                                shop_id: shop.id,
+                              });
+                              setRecipientSearch(shop.name);
+                              setRecipientPickerOpen(false);
+                            }}
+                          >
+                            <Check
+                              className={`mr-2 h-4 w-4 ${
+                                form.shop_id === shop.id ? "opacity-100" : "opacity-0"
+                              }`}
+                            />
+                            {shop.name}
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    )}
+                    {recipientSearch.trim() &&
+                      !(shops.data ?? []).some(
+                        (shop) =>
+                          shop.name.toLowerCase() === recipientSearch.trim().toLowerCase(),
+                      ) && (
+                        <CommandGroup heading="Customer">
+                          <CommandItem
+                            value={`customer ${recipientSearch}`}
+                            onSelect={() => {
+                              setForm({
+                                ...form,
+                                customer_name: recipientSearch.trim(),
+                                shop_id: "",
+                              });
+                              setRecipientPickerOpen(false);
+                            }}
+                          >
+                            Use “{recipientSearch.trim()}” as customer
+                          </CommandItem>
+                        </CommandGroup>
+                      )}
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
           </div>
 
           <div className="space-y-2">
