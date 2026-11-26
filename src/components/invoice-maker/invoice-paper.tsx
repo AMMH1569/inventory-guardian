@@ -46,6 +46,11 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
   const accent = settings.accentColor;
   const showKg = settings.showTotalKg && totals.hasKg;
   const taxLabel = settings.defaultTaxName || "Tax";
+  const paymentBlocks = invoice.paymentDetails
+    .split(/\n\s*\n/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+  const hasMultiplePaymentBlocks = paymentBlocks.length > 1;
 
   return (
     <div
@@ -205,17 +210,30 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       {(invoice.paymentDetails || invoice.notes) && (
         <div className="mt-12 grid grid-cols-2 gap-12 border-t border-slate-200 pt-8">
           {invoice.paymentDetails && (
-            <div>
+            <div className={`min-w-0 ${hasMultiplePaymentBlocks ? "col-span-2" : ""}`}>
               <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
                 Payment Instructions
               </p>
-              <p className="whitespace-pre-line break-words text-sm leading-relaxed text-slate-500">
-                {invoice.paymentDetails}
-              </p>
+              {hasMultiplePaymentBlocks ? (
+                <div className="grid grid-cols-2 gap-x-8 gap-y-4">
+                  {paymentBlocks.map((block, index) => (
+                    <p
+                      key={index}
+                      className="min-w-0 whitespace-pre-line break-words text-sm leading-relaxed text-slate-500"
+                    >
+                      {block}
+                    </p>
+                  ))}
+                </div>
+              ) : (
+                <p className="whitespace-pre-line break-words text-sm leading-relaxed text-slate-500">
+                  {invoice.paymentDetails}
+                </p>
+              )}
             </div>
           )}
           {invoice.notes && (
-            <div>
+            <div className={`min-w-0 ${hasMultiplePaymentBlocks ? "col-span-2" : ""}`}>
               <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
                 Notes
               </p>
