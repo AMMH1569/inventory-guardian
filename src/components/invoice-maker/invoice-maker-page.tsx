@@ -51,6 +51,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_PAYMENT_METHODS,
   formatPaymentMethod,
+  formatPaymentMethods,
   formatInvoiceNumber,
   type PaymentMethod,
   useInvoiceSettings,
@@ -92,7 +93,7 @@ function createFreshInvoice(settings: InvoiceSettings): Invoice {
     shippingFee: 0,
     deliveryFee: 0,
     notes: "",
-    paymentDetails: "",
+    paymentDetails: formatPaymentMethods(DEFAULT_PAYMENT_METHODS),
   };
 }
 
@@ -161,7 +162,12 @@ export function InvoiceMakerPage() {
     onSuccess: (method) => {
       toast.success("Payment method added");
       void qc.invalidateQueries({ queryKey: ["invoice-payment-methods"] });
-      set("paymentDetails", formatPaymentMethod(method));
+      setInvoice((current) => ({
+        ...current,
+        paymentDetails: current.paymentDetails.trim()
+          ? `${current.paymentDetails.trim()}\n\n${formatPaymentMethod(method)}`
+          : formatPaymentMethod(method),
+      }));
       setPaymentMethodDialogOpen(false);
       setPaymentMethodDraft({ label: "", accountName: "", accountNumber: "" });
     },

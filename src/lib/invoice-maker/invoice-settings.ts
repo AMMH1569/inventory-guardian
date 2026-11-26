@@ -64,6 +64,10 @@ export function formatPaymentMethod(method: PaymentMethod) {
   return `${method.label}\nAccount name: ${method.accountName}\nAccount number: ${method.accountNumber}`;
 }
 
+export function formatPaymentMethods(methods: PaymentMethod[]) {
+  return methods.map(formatPaymentMethod).join("\n\n");
+}
+
 export const MYANMAR_FONTS = ["Noto Sans Myanmar", "Padauk", "Noto Serif Myanmar"];
 export const ENGLISH_FONTS = ["Inter", "Lora", "Georgia", "Helvetica"];
 
