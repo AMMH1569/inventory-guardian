@@ -362,7 +362,11 @@ function StockOutPage() {
                       <SelectTrigger id={`stock-out-product-${item.id}`}>
                         <SelectValue placeholder="Choose a product" />
                       </SelectTrigger>
-                      <SelectContent>
+                      <SelectContent
+                        side="bottom"
+                        avoidCollisions={false}
+                        className="max-h-64"
+                      >
                         {(products.data ?? [])
                           .filter(
                             (product) =>
