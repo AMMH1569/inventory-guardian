@@ -559,6 +559,18 @@ export type Database = {
         Args: { _product_id: string };
         Returns: undefined;
       };
+      record_stock_out_batch: {
+        Args: {
+          _currency: string;
+          _customer_name: string | null;
+          _items: Json;
+          _movement_date: string;
+          _note: string | null;
+          _payment_status: string;
+          _shop_id: string | null;
+        };
+        Returns: string[];
+      };
       record_stock_movement: {
         Args: {
           _allow_negative?: boolean;

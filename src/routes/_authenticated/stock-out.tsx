@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowUpFromLine, Check, ChevronDown } from "lucide-react";
+import { ArrowUpFromLine, Check, ChevronDown, Plus, Trash2 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -57,22 +57,29 @@ export const Route = createFileRoute("/_authenticated/stock-out")({
   component: StockOutPage,
 });
 
-const empty = {
+const newStockOutItem = (id: string = crypto.randomUUID()) => ({
+  id,
   product_id: "",
+  quantity: "1",
+  unit_price: "",
+  allow_negative: false,
+});
+
+const empty = {
   shop_id: "",
   customer_name: "",
-  quantity: "1",
   currency: "USD" as Currency,
-  unit_price: "",
   payment_status: "UNPAID" as "PAID" | "UNPAID",
   note: "",
   movement_date: new Date().toISOString().slice(0, 10),
-  allow_negative: false,
 };
 
 function StockOutPage() {
   const qc = useQueryClient();
-  const [form, setForm] = useState({ ...empty });
+  const [form, setForm] = useState(() => ({
+    ...empty,
+    items: [newStockOutItem("initial-stock-out-item")],
+  }));
   const [confirming, setConfirming] = useState(false);
   const [recipientPickerOpen, setRecipientPickerOpen] = useState(false);
   const [recipientSearch, setRecipientSearch] = useState("");
@@ -120,37 +127,34 @@ function StockOutPage() {
 
   const submit = useMutation({
     mutationFn: async () => {
-      if (!form.product_id) throw new Error("Choose a product");
       if (!form.shop_id && !form.customer_name.trim())
         throw new Error("Choose a shop or enter a customer name");
-      const quantity = Number(form.quantity);
-      if (!Number.isInteger(quantity) || quantity <= 0)
-        throw new Error("Quantity must be a whole number above zero");
-      const { error } = await supabase.rpc("record_stock_movement", {
-        _direction: "OUT",
-        _product_id: form.product_id,
-        _quantity: quantity,
+      if (form.items.length === 0) throw new Error("Add at least one product");
+      for (const [index, item] of form.items.entries()) {
+        if (!item.product_id) throw new Error(`Choose a product for item ${index + 1}`);
+        const quantity = Number(item.quantity);
+        if (!Number.isInteger(quantity) || quantity <= 0)
+          throw new Error(`Quantity for item ${index + 1} must be a whole number above zero`);
+      }
+      const { error } = await supabase.rpc("record_stock_out_batch", {
+        _items: form.items.map((item) => ({
+          product_id: item.product_id,
+          quantity: Number(item.quantity),
+          unit_price: item.unit_price ? Number(item.unit_price) : null,
+          allow_negative: item.allow_negative,
+        })),
         _currency: form.currency,
-        _unit_price: form.unit_price ? Number(form.unit_price) : null,
-        _carry_fee: 0,
-        _carry_fee_currency: null,
-        _carry_fee_note: null,
-        _order_fee: 0,
-        _order_fee_currency: null,
-        _order_fee_note: null,
-        _supplier: null,
         _shop_id: form.shop_id || null,
         _customer_name: form.shop_id ? null : form.customer_name.trim() || null,
         _payment_status: form.payment_status,
         _note: form.note || null,
         _movement_date: form.movement_date,
-        _allow_negative: form.allow_negative,
       } as never);
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success("Stock Out recorded");
-      setForm({ ...empty });
+      toast.success(`${form.items.length} stock-out item${form.items.length === 1 ? "" : "s"} recorded`);
+      setForm({ ...empty, items: [newStockOutItem()] });
       setRecipientSearch("");
       setRecipientPickerOpen(false);
       setConfirming(false);
@@ -162,8 +166,19 @@ function StockOutPage() {
     },
   });
 
-  const selected = (products.data ?? []).find((p) => p.id === form.product_id);
-  const shortfall = selected ? Number(form.quantity) > selected.current_stock : false;
+  const updateItem = (
+    id: string,
+    patch: Partial<ReturnType<typeof newStockOutItem>>,
+  ) => {
+    setForm((current) => ({
+      ...current,
+      items: current.items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    }));
+  };
+  const saleTotal = form.items.reduce(
+    (total, item) => total + (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
+    0,
+  );
 
   const markPaid = useMutation({
     mutationFn: async (id: string) => {
@@ -184,7 +199,7 @@ function StockOutPage() {
     <>
       <PageHeader
         title="Stock Out"
-        description="Send stock to a shop. Stock decreases and the movement is written to history."
+        description="Send one or more products to a shop or customer in a single order."
       />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,420px)_1fr]">
@@ -298,51 +313,131 @@ function StockOutPage() {
             </Popover>
           </div>
 
-          <div className="space-y-2">
-            <Label>Product / item</Label>
-            <Select
-              value={form.product_id}
-              onValueChange={(v) => setForm({ ...form, product_id: v })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Choose a product" />
-              </SelectTrigger>
-              <SelectContent>
-                {(products.data ?? []).map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name} · {p.sku} ({p.current_stock} in stock)
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label>Products</Label>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setForm((current) => ({
+                  ...current,
+                  items: [...current.items, newStockOutItem()],
+                }))}
+              >
+                <Plus className="size-4" /> Add product
+              </Button>
+            </div>
+            {form.items.map((item, index) => {
+              const selected = (products.data ?? []).find((product) => product.id === item.product_id);
+              const shortfall =
+                selected !== undefined && Number(item.quantity) > selected.current_stock;
+              return (
+                <div key={item.id} className="space-y-3 rounded-md border border-border p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">Item {index + 1}</span>
+                    {form.items.length > 1 && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Remove item ${index + 1}`}
+                        onClick={() =>
+                          setForm((current) => ({
+                            ...current,
+                            items: current.items.filter((currentItem) => currentItem.id !== item.id),
+                          }))
+                        }
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor={`stock-out-product-${item.id}`}>Product / item</Label>
+                    <Select
+                      value={item.product_id}
+                      onValueChange={(value) => updateItem(item.id, { product_id: value })}
+                    >
+                      <SelectTrigger id={`stock-out-product-${item.id}`}>
+                        <SelectValue placeholder="Choose a product" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(products.data ?? [])
+                          .filter(
+                            (product) =>
+                              product.id === item.product_id ||
+                              !form.items.some((other) => other.product_id === product.id),
+                          )
+                          .map((product) => (
+                            <SelectItem key={product.id} value={product.id}>
+                              {product.name} · {product.sku} ({product.current_stock} in stock)
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor={`stock-out-quantity-${item.id}`}>Quantity</Label>
+                      <Input
+                        id={`stock-out-quantity-${item.id}`}
+                        type="number"
+                        min={1}
+                        required
+                        value={item.quantity}
+                        onChange={(event) => updateItem(item.id, { quantity: event.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor={`stock-out-price-${item.id}`}>Price per unit</Label>
+                      <Input
+                        id={`stock-out-price-${item.id}`}
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={item.unit_price}
+                        onChange={(event) => updateItem(item.id, { unit_price: event.target.value })}
+                      />
+                    </div>
+                  </div>
+                  {shortfall && (
+                    <label className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm">
+                      <Checkbox
+                        checked={item.allow_negative}
+                        onCheckedChange={(checked) =>
+                          updateItem(item.id, { allow_negative: checked === true })
+                        }
+                        className="mt-0.5"
+                      />
+                      <span>
+                        This is more than the {selected.current_stock} currently in stock. Tick to
+                        allow the stock level to go negative — this is recorded in the history.
+                      </span>
+                    </label>
+                  )}
+                </div>
+              );
+            })}
+          </section>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Quantity</Label>
+              <Label htmlFor="stock-out-date">Date</Label>
               <Input
-                type="number"
-                min={1}
-                required
-                value={form.quantity}
-                onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Date</Label>
-              <Input
+                id="stock-out-date"
                 type="date"
                 value={form.movement_date}
                 onChange={(e) => setForm({ ...form, movement_date: e.target.value })}
               />
             </div>
             <div className="space-y-2">
-              <Label>Currency</Label>
+              <Label htmlFor="stock-out-currency">Currency</Label>
               <Select
                 value={form.currency}
                 onValueChange={(v) => setForm({ ...form, currency: v as Currency })}
               >
-                <SelectTrigger>
+                <SelectTrigger id="stock-out-currency">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -353,16 +448,6 @@ function StockOutPage() {
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Price per unit</Label>
-              <Input
-                type="number"
-                step="0.01"
-                min={0}
-                value={form.unit_price}
-                onChange={(e) => setForm({ ...form, unit_price: e.target.value })}
-              />
             </div>
           </div>
 
@@ -387,25 +472,11 @@ function StockOutPage() {
             <Textarea value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
           </div>
 
-          {shortfall ? (
-            <label className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm">
-              <Checkbox
-                checked={form.allow_negative}
-                onCheckedChange={(c) => setForm({ ...form, allow_negative: c === true })}
-                className="mt-0.5"
-              />
-              <span>
-                This is more than the {selected?.current_stock} currently in stock. Tick to allow
-                the stock level to go negative — this is recorded in the history.
-              </span>
-            </label>
-          ) : null}
-
           <div className="rounded-md bg-secondary p-3 text-sm">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Sale total</span>
+              <span className="text-muted-foreground">Order total</span>
               <span className="font-medium">
-                {money((Number(form.quantity) || 0) * (Number(form.unit_price) || 0), form.currency)}
+                {money(saleTotal, form.currency)}
               </span>
             </div>
           </div>
@@ -469,8 +540,9 @@ function StockOutPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Confirm this stock adjustment</AlertDialogTitle>
             <AlertDialogDescription>
-              {form.quantity} × {selected?.name ?? "item"} will leave your inventory and be recorded
-              against {form.customer_name || "the selected shop"} as {form.payment_status}.
+              {form.items.length} product{form.items.length === 1 ? "" : "s"} will leave inventory
+              and be recorded against {form.customer_name || "the selected shop"} as{" "}
+              {form.payment_status}.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
