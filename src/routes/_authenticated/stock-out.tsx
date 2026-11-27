@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowUpFromLine, Check, ChevronDown, Plus, Trash2 } from "lucide-react";
+import { ArrowUpFromLine, Check, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CURRENCIES, CURRENCY_LABELS, formatDate, money, type Currency } from "@/lib/inventory";
+import { StockMovementEditDialog } from "@/components/stock-movement-edit-dialog";
 
 export const Route = createFileRoute("/_authenticated/stock-out")({
   head: () => ({
@@ -80,6 +81,7 @@ function StockOutPage() {
     ...empty,
     items: [newStockOutItem("initial-stock-out-item")],
   }));
+  const [editingMovementId, setEditingMovementId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [recipientPickerOpen, setRecipientPickerOpen] = useState(false);
   const [recipientSearch, setRecipientSearch] = useState("");
@@ -89,8 +91,7 @@ function StockOutPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
-        .select("id, name, sku, current_stock")
-        .is("archived_at", null)
+        .select("id, name, sku, current_stock, archived_at")
         .order("name");
       if (error) throw error;
       return data;
@@ -371,7 +372,8 @@ function StockOutPage() {
                           .filter(
                             (product) =>
                               product.id === item.product_id ||
-                              !form.items.some((other) => other.product_id === product.id),
+                              (!product.archived_at &&
+                                !form.items.some((other) => other.product_id === product.id)),
                           )
                           .map((product) => (
                             <SelectItem key={product.id} value={product.id}>
@@ -519,11 +521,20 @@ function StockOutPage() {
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
-                    {m.payment_status === "UNPAID" ? (
-                      <Button size="sm" variant="outline" onClick={() => markPaid.mutate(m.id)}>
-                        Mark paid
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setEditingMovementId(m.id)}
+                      >
+                        <Pencil className="mr-1 size-4" /> Edit
                       </Button>
-                    ) : null}
+                      {m.payment_status === "UNPAID" ? (
+                        <Button size="sm" variant="outline" onClick={() => markPaid.mutate(m.id)}>
+                          Mark paid
+                        </Button>
+                      ) : null}
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -538,6 +549,16 @@ function StockOutPage() {
           </Table>
         </div>
       </div>
+
+      <StockMovementEditDialog
+        movement={(recent.data ?? []).find((movement) => movement.id === editingMovementId) ?? null}
+        recipientName={
+          (recent.data ?? []).find((movement) => movement.id === editingMovementId)?.shops?.name
+        }
+        products={products.data ?? []}
+        shops={shops.data ?? []}
+        onClose={() => setEditingMovementId(null)}
+      />
 
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>

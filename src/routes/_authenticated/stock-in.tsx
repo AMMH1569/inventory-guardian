@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowDownToLine } from "lucide-react";
+import { ArrowDownToLine, Pencil } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CURRENCIES, CURRENCY_LABELS, formatDate, money, type Currency } from "@/lib/inventory";
+import { StockMovementEditDialog } from "@/components/stock-movement-edit-dialog";
 
 export const Route = createFileRoute("/_authenticated/stock-in")({
   head: () => ({
@@ -55,14 +56,14 @@ const empty = {
 function StockInPage() {
   const qc = useQueryClient();
   const [form, setForm] = useState({ ...empty });
+  const [editingMovementId, setEditingMovementId] = useState<string | null>(null);
 
   const products = useQuery({
     queryKey: ["products-active"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
-        .select("id, name, sku, current_stock")
-        .is("archived_at", null)
+        .select("id, name, sku, current_stock, archived_at")
         .order("name");
       if (error) throw error;
       return data;
@@ -148,7 +149,9 @@ function StockInPage() {
                 <SelectValue placeholder="Choose a product" />
               </SelectTrigger>
               <SelectContent>
-                {(products.data ?? []).map((p) => (
+                {(products.data ?? [])
+                  .filter((product) => !product.archived_at || product.id === form.product_id)
+                  .map((p) => (
                   <SelectItem key={p.id} value={p.id}>
                     {p.name} · {p.sku} ({p.current_stock})
                   </SelectItem>
@@ -323,6 +326,7 @@ function StockInPage() {
                 <TableHead className="text-right">Carry fee</TableHead>
                 <TableHead className="text-right">Order fee</TableHead>
                 <TableHead>Supplier</TableHead>
+                <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -339,11 +343,20 @@ function StockInPage() {
                     {money(m.order_fee, m.order_fee_currency)}
                   </TableCell>
                   <TableCell className="text-muted-foreground">{m.supplier ?? "—"}</TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setEditingMovementId(m.id)}
+                    >
+                      <Pencil className="mr-1 size-4" /> Edit
+                    </Button>
+                  </TableCell>
                 </TableRow>
               ))}
               {(recent.data ?? []).length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
                     No incoming records yet.
                   </TableCell>
                 </TableRow>
@@ -352,6 +365,12 @@ function StockInPage() {
           </Table>
         </div>
       </div>
+      <StockMovementEditDialog
+        movement={(recent.data ?? []).find((movement) => movement.id === editingMovementId) ?? null}
+        products={products.data ?? []}
+        shops={[]}
+        onClose={() => setEditingMovementId(null)}
+      />
     </>
   );
 }

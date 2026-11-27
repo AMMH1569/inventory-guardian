@@ -571,6 +571,29 @@ export type Database = {
         };
         Returns: string[];
       };
+      update_stock_movement: {
+        Args: {
+          _allow_negative?: boolean;
+          _carry_fee: number;
+          _carry_fee_currency: string | null;
+          _carry_fee_note: string | null;
+          _currency: string;
+          _customer_name: string | null;
+          _movement_date: string;
+          _movement_id: string;
+          _note: string | null;
+          _order_fee: number;
+          _order_fee_currency: string | null;
+          _order_fee_note: string | null;
+          _payment_status: string | null;
+          _product_id: string;
+          _quantity: number;
+          _shop_id: string | null;
+          _supplier: string | null;
+          _unit_price: number | null;
+        };
+        Returns: string;
+      };
       record_stock_movement: {
         Args: {
           _allow_negative?: boolean;
