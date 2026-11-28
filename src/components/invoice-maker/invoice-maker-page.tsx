@@ -200,13 +200,10 @@ export function InvoiceMakerPage() {
     setBusy(true);
     try {
       const result = await generateInvoiceImage(printRef.current, invoice);
-      if (result.action === "cancelled") return;
       toast.success(
-        result.action === "shared"
-          ? `Choose Photos or Gallery in the share menu to save the ${result.pageCount === 1 ? "invoice image" : `${result.pageCount} invoice images`}.`
-          : result.format === "zip"
-            ? `Saved ${result.pageCount} invoice pages as a ZIP of images.`
-            : "Invoice image downloaded."
+        result.format === "zip"
+          ? `Downloaded ${result.pageCount} invoice pages as a ZIP of images.`
+          : "Invoice image downloaded."
       );
     } catch (error) {
       console.error("Invoice image export failed", error);

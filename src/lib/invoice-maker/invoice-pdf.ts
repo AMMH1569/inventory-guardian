@@ -275,7 +275,7 @@ export async function generateInvoicePdf(node: HTMLElement, invoice: Invoice) {
   doc.save(`Invoice-${invoice.invoiceNumber || "draft"}.pdf`);
 }
 
-/** Shares invoice PNGs to the device share sheet when available, otherwise downloads them. */
+/** Downloads invoice PNG files directly without opening a device share sheet. */
 export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) {
   const { default: html2canvas } = await import("html2canvas-pro");
   const width = node.scrollWidth;
@@ -311,21 +311,6 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
     } finally {
       canvas.width = 0;
       canvas.height = 0;
-    }
-  }
-
-  if (typeof navigator.share === "function" && navigator.canShare?.({ files: pages })) {
-    try {
-      await navigator.share({
-        files: pages,
-        title: baseName,
-      });
-      return { pageCount, format: "png" as const, action: "shared" as const };
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        return { pageCount, format: "png" as const, action: "cancelled" as const };
-      }
-      throw error;
     }
   }
 
