@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowDownToLine, Pencil } from "lucide-react";
+import { ArrowDownToLine, Check, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -11,13 +11,29 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { CURRENCIES, CURRENCY_LABELS, formatDate, money, type Currency } from "@/lib/inventory";
 import { StockMovementEditDialog } from "@/components/stock-movement-edit-dialog";
 
@@ -37,11 +53,15 @@ export const Route = createFileRoute("/_authenticated/stock-in")({
   component: StockInPage,
 });
 
-const empty = {
+const newStockInItem = (id: string = crypto.randomUUID()) => ({
+  id,
   product_id: "",
   quantity: "1",
-  currency: "USD" as Currency,
   unit_price: "",
+});
+
+const empty = {
+  currency: "USD" as Currency,
   carry_fee: "",
   carry_fee_currency: "USD" as Currency,
   carry_fee_note: "",
@@ -55,7 +75,11 @@ const empty = {
 
 function StockInPage() {
   const qc = useQueryClient();
-  const [form, setForm] = useState({ ...empty });
+  const [form, setForm] = useState(() => ({
+    ...empty,
+    items: [newStockInItem("initial-stock-in-item")],
+  }));
+  const [openProductId, setOpenProductId] = useState<string | null>(null);
   const [editingMovementId, setEditingMovementId] = useState<string | null>(null);
 
   const products = useQuery({
@@ -87,16 +111,22 @@ function StockInPage() {
 
   const submit = useMutation({
     mutationFn: async () => {
-      if (!form.product_id) throw new Error("Choose a product");
-      const quantity = Number(form.quantity);
-      if (!Number.isInteger(quantity) || quantity <= 0)
-        throw new Error("Quantity must be a whole number above zero");
-      const { error } = await supabase.rpc("record_stock_movement", {
-        _direction: "IN",
-        _product_id: form.product_id,
-        _quantity: quantity,
+      if (form.items.length === 0) throw new Error("Add at least one product");
+      for (const [index, item] of form.items.entries()) {
+        if (!item.product_id) throw new Error(`Choose a product for item ${index + 1}`);
+        const quantity = Number(item.quantity);
+        if (!Number.isInteger(quantity) || quantity <= 0)
+          throw new Error(`Quantity for item ${index + 1} must be a whole number above zero`);
+        if (item.unit_price && Number(item.unit_price) < 0)
+          throw new Error(`Unit price for item ${index + 1} cannot be negative`);
+      }
+      const { error } = await supabase.rpc("record_stock_in_batch", {
+        _items: form.items.map((item) => ({
+          product_id: item.product_id,
+          quantity: Number(item.quantity),
+          unit_price: item.unit_price ? Number(item.unit_price) : null,
+        })),
         _currency: form.currency,
-        _unit_price: form.unit_price ? Number(form.unit_price) : null,
         _carry_fee: form.carry_fee ? Number(form.carry_fee) : 0,
         _carry_fee_currency: form.carry_fee ? form.carry_fee_currency : null,
         _carry_fee_note: form.carry_fee_note || null,
@@ -104,31 +134,38 @@ function StockInPage() {
         _order_fee_currency: form.order_fee ? form.order_fee_currency : null,
         _order_fee_note: form.order_fee_note || null,
         _supplier: form.supplier || null,
-        _shop_id: null,
-        _payment_status: null,
         _note: form.note || null,
         _movement_date: form.movement_date,
-        _allow_negative: false,
-      } as never);
+      });
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success("Stock In recorded");
-      setForm({ ...empty });
+      toast.success(
+        `${form.items.length} stock-in item${form.items.length === 1 ? "" : "s"} recorded`,
+      );
+      setForm({ ...empty, items: [newStockInItem()] });
+      setOpenProductId(null);
       qc.invalidateQueries();
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const qty = Number(form.quantity) || 0;
-  const unit = Number(form.unit_price) || 0;
-  const goods = qty * unit;
+  const updateItem = (id: string, patch: Partial<ReturnType<typeof newStockInItem>>) => {
+    setForm((current) => ({
+      ...current,
+      items: current.items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    }));
+  };
+  const goods = form.items.reduce(
+    (total, item) => total + (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
+    0,
+  );
 
   return (
     <>
       <PageHeader
         title="Stock In"
-        description="Record incoming inventory. Stock increases and the movement is written to history."
+        description="Record one or more incoming products in a single order."
       />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,420px)_1fr]">
@@ -139,38 +176,152 @@ function StockInPage() {
             submit.mutate();
           }}
         >
-          <div className="space-y-2">
-            <Label>Product / item</Label>
-            <Select
-              value={form.product_id}
-              onValueChange={(v) => setForm({ ...form, product_id: v })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Choose a product" />
-              </SelectTrigger>
-              <SelectContent>
-                {(products.data ?? [])
-                  .filter((product) => !product.archived_at || product.id === form.product_id)
-                  .map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name} · {p.sku} ({p.current_stock})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label>Products</Label>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setForm((current) => ({
+                    ...current,
+                    items: [...current.items, newStockInItem()],
+                  }))
+                }
+              >
+                <Plus className="size-4" /> Add product
+              </Button>
+            </div>
+            {form.items.map((item, index) => {
+              const selected = (products.data ?? []).find(
+                (product) => product.id === item.product_id,
+              );
+              return (
+                <div key={item.id} className="space-y-3 rounded-md border border-border p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">Item {index + 1}</span>
+                    {form.items.length > 1 && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Remove item ${index + 1}`}
+                        onClick={() =>
+                          setForm((current) => ({
+                            ...current,
+                            items: current.items.filter(
+                              (currentItem) => currentItem.id !== item.id,
+                            ),
+                          }))
+                        }
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor={`stock-in-product-${item.id}`}>Product / item</Label>
+                    <Popover
+                      open={openProductId === item.id}
+                      onOpenChange={(open) => setOpenProductId(open ? item.id : null)}
+                    >
+                      <PopoverTrigger asChild>
+                        <Button
+                          id={`stock-in-product-${item.id}`}
+                          type="button"
+                          variant="outline"
+                          role="combobox"
+                          aria-expanded={openProductId === item.id}
+                          className="w-full justify-between font-normal"
+                        >
+                          <span
+                            className={selected ? "truncate" : "truncate text-muted-foreground"}
+                          >
+                            {selected
+                              ? `${selected.name} · ${selected.sku} (${selected.current_stock})`
+                              : "Choose a product"}
+                          </span>
+                          <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        className="w-[--radix-popover-trigger-width] p-0"
+                        align="start"
+                      >
+                        <Command>
+                          <CommandInput placeholder="Search products..." />
+                          <CommandList>
+                            <CommandEmpty>No products found.</CommandEmpty>
+                            <CommandGroup>
+                              {(products.data ?? [])
+                                .filter(
+                                  (product) =>
+                                    product.id === item.product_id ||
+                                    (!product.archived_at &&
+                                      !form.items.some((other) => other.product_id === product.id)),
+                                )
+                                .map((product) => (
+                                  <CommandItem
+                                    key={product.id}
+                                    value={`${product.name} ${product.sku}`}
+                                    onSelect={() => {
+                                      updateItem(item.id, { product_id: product.id });
+                                      setOpenProductId(null);
+                                    }}
+                                  >
+                                    <Check
+                                      className={`mr-2 size-4 ${
+                                        product.id === item.product_id ? "opacity-100" : "opacity-0"
+                                      }`}
+                                    />
+                                    <span className="flex-1 truncate">
+                                      {product.name} · {product.sku}
+                                    </span>
+                                    <span className="ml-2 shrink-0 text-xs text-muted-foreground">
+                                      {product.current_stock} in stock
+                                    </span>
+                                  </CommandItem>
+                                ))}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor={`stock-in-quantity-${item.id}`}>Quantity / bottles</Label>
+                      <Input
+                        id={`stock-in-quantity-${item.id}`}
+                        type="number"
+                        min={1}
+                        step={1}
+                        required
+                        value={item.quantity}
+                        onChange={(event) => updateItem(item.id, { quantity: event.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor={`stock-in-price-${item.id}`}>Amount / price per unit</Label>
+                      <Input
+                        id={`stock-in-price-${item.id}`}
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={item.unit_price}
+                        onChange={(event) =>
+                          updateItem(item.id, { unit_price: event.target.value })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </section>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Quantity / bottles</Label>
-              <Input
-                type="number"
-                min={1}
-                required
-                value={form.quantity}
-                onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-              />
-            </div>
             <div className="space-y-2">
               <Label>Date</Label>
               <Input
@@ -197,20 +348,13 @@ function StockInPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
-              <Label>Amount / price per unit</Label>
-              <Input
-                type="number"
-                step="0.01"
-                min={0}
-                value={form.unit_price}
-                onChange={(e) => setForm({ ...form, unit_price: e.target.value })}
-              />
-            </div>
           </div>
 
           <fieldset className="space-y-3 rounded-md border border-border p-3">
             <legend className="px-1 text-sm font-medium">Carry fee</legend>
+            <p className="text-xs text-muted-foreground">
+              Carry and order fees are applied once to the whole stock-in order.
+            </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <Input
                 type="number"
@@ -287,12 +431,15 @@ function StockInPage() {
 
           <div className="space-y-2">
             <Label>Note</Label>
-            <Textarea value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+            <Textarea
+              value={form.note}
+              onChange={(e) => setForm({ ...form, note: e.target.value })}
+            />
           </div>
 
           <div className="rounded-md bg-secondary p-3 text-sm">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Goods total</span>
+              <span className="text-muted-foreground">Order goods total</span>
               <span className="font-medium">{money(goods, form.currency)}</span>
             </div>
             <div className="flex justify-between">
@@ -344,11 +491,7 @@ function StockInPage() {
                   </TableCell>
                   <TableCell className="text-muted-foreground">{m.supplier ?? "—"}</TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setEditingMovementId(m.id)}
-                    >
+                    <Button size="sm" variant="outline" onClick={() => setEditingMovementId(m.id)}>
                       <Pencil className="mr-1 size-4" /> Edit
                     </Button>
                   </TableCell>

@@ -559,6 +559,22 @@ export type Database = {
         Args: { _product_id: string };
         Returns: undefined;
       };
+      record_stock_in_batch: {
+        Args: {
+          _carry_fee: number;
+          _carry_fee_currency: string | null;
+          _carry_fee_note: string | null;
+          _currency: string;
+          _items: Json;
+          _movement_date: string;
+          _note: string | null;
+          _order_fee: number;
+          _order_fee_currency: string | null;
+          _order_fee_note: string | null;
+          _supplier: string | null;
+        };
+        Returns: string[];
+      };
       record_stock_out_batch: {
         Args: {
           _currency: string;
