@@ -7,6 +7,7 @@ import { Boxes, ShieldCheck } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { adminsExist, setupAdmins } from "@/lib/inventory.functions";
+import { sendPasswordResetEmail } from "@/lib/password-reset";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -40,6 +41,11 @@ function AuthPage() {
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [forgotPassword, setForgotPassword] = useState(false);
+  const [clientReady, setClientReady] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [suspendedNotice, setSuspendedNotice] = useState(false);
   const [setupState, setSetupState] = useState({
     bootstrapSecret: "",
@@ -57,8 +63,17 @@ function AuthPage() {
   });
 
   useEffect(() => {
+    setClientReady(true);
+    const queryMode = new URLSearchParams(window.location.search).get("mode");
+    const hashType = new URLSearchParams(window.location.hash.slice(1)).get("type");
+    const isRecoveryLink = queryMode === "reset" || hashType === "recovery";
+    if (isRecoveryLink) setRecoveryMode(true);
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") setRecoveryMode(true);
+    });
     supabase.auth.getSession().then(async ({ data }) => {
-      if (!data.session) return;
+      if (!data.session || recoveryMode || isRecoveryLink) return;
       const userId = data.session.user.id;
       const { data: profile } = await supabase
         .from("profiles")
@@ -72,7 +87,45 @@ function AuthPage() {
       }
       navigate({ to: "/dashboard", replace: true });
     });
-  }, [navigate]);
+    return () => authListener.subscription.unsubscribe();
+  }, [navigate, recoveryMode]);
+
+  async function handleForgotPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await sendPasswordResetEmail(email);
+      toast.success("If the account exists, a password reset email has been sent.");
+      setForgotPassword(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not request a password reset");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handlePasswordRecovery(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      toast.error("Password must be at least 8 characters");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error("Passwords do not match");
+      return;
+    }
+    setLoading(true);
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    setLoading(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success("Password updated");
+    setRecoveryMode(false);
+    window.history.replaceState({}, "", "/auth");
+    navigate({ to: "/dashboard", replace: true });
+  }
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
@@ -156,7 +209,43 @@ function AuthPage() {
               Your account has been suspended. Contact an administrator.
             </div>
           ) : null}
-          {needsSetup ? (
+          {clientReady && recoveryMode ? (
+            <form onSubmit={handlePasswordRecovery} className="space-y-4">
+              <div>
+                <h2 className="text-base font-semibold">Choose a new password</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Use at least 8 characters for your account password.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="new-password">New password</Label>
+                <Input
+                  id="new-password"
+                  type="password"
+                  minLength={8}
+                  required
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="confirm-password">Confirm new password</Label>
+                <Input
+                  id="confirm-password"
+                  type="password"
+                  minLength={8}
+                  required
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={loading}>
+                {loading ? "Updating…" : "Update password"}
+              </Button>
+            </form>
+          ) : needsSetup ? (
             <>
               <p className="mb-4 flex gap-2 rounded-md bg-accent p-3 text-sm text-accent-foreground">
                 <ShieldCheck className="mt-0.5 size-4 shrink-0" />
@@ -234,6 +323,37 @@ function AuthPage() {
                 </Button>
               </form>
             </>
+          ) : forgotPassword ? (
+            <form onSubmit={handleForgotPassword} className="space-y-4">
+              <div>
+                <h2 className="text-base font-semibold">Reset password</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  We’ll email a secure reset link to the account address.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="reset-email">Email</Label>
+                <Input
+                  id="reset-email"
+                  type="email"
+                  required
+                  autoComplete="username"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={loading}>
+                {loading ? "Sending…" : "Send reset link"}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full"
+                onClick={() => setForgotPassword(false)}
+              >
+                Back to sign in
+              </Button>
+            </form>
           ) : (
             <form onSubmit={handleSignIn} className="space-y-4">
               <div>
@@ -266,6 +386,14 @@ function AuthPage() {
               </div>
               <Button type="submit" className="w-full" disabled={loading}>
                 {loading ? "Signing in…" : "Sign in"}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full"
+                onClick={() => setForgotPassword(true)}
+              >
+                Forgot password?
               </Button>
             </form>
           )}

@@ -11,6 +11,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -41,9 +42,10 @@ export function InvoiceSettingsDialog({
   open: boolean;
   onOpenChange: (o: boolean) => void;
   settings: InvoiceSettings;
-  onSave: (s: InvoiceSettings) => void;
+  onSave: (s: InvoiceSettings) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(settings);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (open) setDraft(settings);
   }, [open, settings]);
@@ -57,7 +59,7 @@ export function InvoiceSettingsDialog({
         <DialogHeader>
           <DialogTitle>Admin Settings</DialogTitle>
           <DialogDescription>
-            Defaults applied to newly created invoices. Saved on this device.
+            Defaults applied to newly created invoices and shared across staff accounts.
           </DialogDescription>
         </DialogHeader>
 
@@ -85,7 +87,10 @@ export function InvoiceSettingsDialog({
                 </Select>
               </Field>
               <Field label="Default Unit">
-                <Select value={draft.defaultUnit} onValueChange={(v) => set("defaultUnit", v as Unit)}>
+                <Select
+                  value={draft.defaultUnit}
+                  onValueChange={(v) => set("defaultUnit", v as Unit)}
+                >
                   <SelectTrigger className="h-10">
                     <SelectValue />
                   </SelectTrigger>
@@ -157,11 +162,15 @@ export function InvoiceSettingsDialog({
             </div>
             <div className="flex items-center justify-between rounded-lg border border-border p-3">
               <Label className="text-xs font-medium">Show Total KG on invoices</Label>
-              <Switch
-                checked={draft.showTotalKg}
-                onCheckedChange={(v) => set("showTotalKg", v)}
-              />
+              <Switch checked={draft.showTotalKg} onCheckedChange={(v) => set("showTotalKg", v)} />
             </div>
+            <Field label="Default Invoice Notes">
+              <Textarea
+                value={draft.defaultNotes}
+                onChange={(e) => set("defaultNotes", e.target.value)}
+                rows={3}
+              />
+            </Field>
           </section>
 
           <section className="space-y-4">
@@ -220,16 +229,24 @@ export function InvoiceSettingsDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             Cancel
           </Button>
           <Button
-            onClick={() => {
-              onSave(draft);
-              onOpenChange(false);
+            disabled={saving}
+            onClick={async () => {
+              setSaving(true);
+              try {
+                await onSave(draft);
+                onOpenChange(false);
+              } catch {
+                // The caller reports the save failure.
+              } finally {
+                setSaving(false);
+              }
             }}
           >
-            Save settings
+            {saving ? "Saving…" : "Save settings"}
           </Button>
         </DialogFooter>
       </DialogContent>

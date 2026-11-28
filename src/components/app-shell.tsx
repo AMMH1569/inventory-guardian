@@ -19,12 +19,23 @@ import {
   LogOut,
   Menu,
   X,
+  KeyRound,
 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { AppRole } from "@/lib/app-role";
+import { toast } from "sonner";
 
 const NAV = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -48,6 +59,13 @@ export function AppShell({ children, role }: { children: ReactNode; role: AppRol
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [email, setEmail] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({
+    current: "",
+    next: "",
+    confirm: "",
+  });
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? null));
@@ -62,6 +80,40 @@ export function AppShell({ children, role }: { children: ReactNode; role: AppRol
     queryClient.clear();
     await supabase.auth.signOut();
     navigate({ to: "/auth", replace: true });
+  }
+
+  async function changePassword(event: React.FormEvent) {
+    event.preventDefault();
+    if (passwordForm.next.length < 8) {
+      toast.error("New password must be at least 8 characters");
+      return;
+    }
+    if (passwordForm.next !== passwordForm.confirm) {
+      toast.error("New passwords do not match");
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      const { data, error: userError } = await supabase.auth.getUser();
+      if (userError) throw userError;
+      if (!data.user?.email) throw new Error("Could not verify the signed-in account");
+      const { error: verifyError } = await supabase.auth.signInWithPassword({
+        email: data.user.email,
+        password: passwordForm.current,
+      });
+      if (verifyError) throw new Error("Current password is incorrect");
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: passwordForm.next,
+      });
+      if (updateError) throw updateError;
+      toast.success("Password updated");
+      setPasswordDialogOpen(false);
+      setPasswordForm({ current: "", next: "", confirm: "" });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update password");
+    } finally {
+      setPasswordBusy(false);
+    }
   }
 
   return (
@@ -139,6 +191,14 @@ export function AppShell({ children, role }: { children: ReactNode; role: AppRol
                 {role === "admin" ? "Administrator" : "Staff"} · shared data
               </p>
             </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPasswordDialogOpen(true)}
+              aria-label="Change password"
+            >
+              <KeyRound className="size-4" /> <span className="hidden sm:inline">Password</span>
+            </Button>
             <Button variant="outline" size="sm" onClick={signOut}>
               <LogOut className="size-4" /> Sign out
             </Button>
@@ -146,6 +206,74 @@ export function AppShell({ children, role }: { children: ReactNode; role: AppRol
         </header>
         <main className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
       </div>
+
+      <Dialog
+        open={passwordDialogOpen}
+        onOpenChange={(value) => {
+          setPasswordDialogOpen(value);
+          if (!value) setPasswordForm({ current: "", next: "", confirm: "" });
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change password</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={changePassword} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="current-password">Current password</Label>
+              <Input
+                id="current-password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={passwordForm.current}
+                onChange={(event) =>
+                  setPasswordForm({ ...passwordForm, current: event.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="next-password">New password</Label>
+              <Input
+                id="next-password"
+                type="password"
+                minLength={8}
+                autoComplete="new-password"
+                required
+                value={passwordForm.next}
+                onChange={(event) => setPasswordForm({ ...passwordForm, next: event.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="confirm-next-password">Confirm new password</Label>
+              <Input
+                id="confirm-next-password"
+                type="password"
+                minLength={8}
+                autoComplete="new-password"
+                required
+                value={passwordForm.confirm}
+                onChange={(event) =>
+                  setPasswordForm({ ...passwordForm, confirm: event.target.value })
+                }
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={passwordBusy}
+                onClick={() => setPasswordDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={passwordBusy}>
+                {passwordBusy ? "Updating…" : "Update password"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

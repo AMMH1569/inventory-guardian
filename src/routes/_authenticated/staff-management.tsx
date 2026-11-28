@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { Mail } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -39,6 +40,7 @@ import {
   updateAccountRole,
   updateAccountStatus,
 } from "@/lib/inventory.functions";
+import { sendPasswordResetEmail } from "@/lib/password-reset";
 
 export const Route = createFileRoute("/_authenticated/staff-management")({
   beforeLoad: async () => {
@@ -125,11 +127,7 @@ function StaffManagementPage() {
       <PageHeader
         title="Staff Management"
         description="Manage account roles and account access."
-        actions={
-          <Button onClick={() => setAccountDialogOpen(true)}>
-            Add account
-          </Button>
-        }
+        actions={<Button onClick={() => setAccountDialogOpen(true)}>Add account</Button>}
       />
       <Dialog open={accountDialogOpen} onOpenChange={setAccountDialogOpen}>
         <DialogContent>
@@ -155,9 +153,7 @@ function StaffManagementPage() {
                 type="email"
                 required
                 value={accountForm.email}
-                onChange={(event) =>
-                  setAccountForm({ ...accountForm, email: event.target.value })
-                }
+                onChange={(event) => setAccountForm({ ...accountForm, email: event.target.value })}
                 autoComplete="username"
               />
             </div>
@@ -197,10 +193,7 @@ function StaffManagementPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setAccountDialogOpen(false)}
-            >
+            <Button variant="outline" onClick={() => setAccountDialogOpen(false)}>
               Cancel
             </Button>
             <Button
@@ -259,6 +252,26 @@ function StaffManagementPage() {
                       <span className="text-xs text-muted-foreground">Current account</span>
                     ) : (
                       <div className="flex justify-end gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            try {
+                              await sendPasswordResetEmail(account.email);
+                              toast.success(
+                                "Password reset email sent if the address is registered",
+                              );
+                            } catch (error) {
+                              toast.error(
+                                error instanceof Error
+                                  ? error.message
+                                  : "Could not send reset email",
+                              );
+                            }
+                          }}
+                        >
+                          <Mail className="size-4" /> Reset password
+                        </Button>
                         <Select
                           value={account.role}
                           disabled={soleActiveAdmin}

@@ -25,7 +25,7 @@ export function formatDate(dateStr?: string) {
 type Props = {
   invoice: Invoice;
   settings: InvoiceSettings;
-  /** "preview" clips to a single A4 page; "print" grows so nothing is lost. */
+  /** Both modes grow with invoice content; exports paginate the full paper node. */
   mode?: "preview" | "print";
 };
 
@@ -58,7 +58,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       className="relative flex flex-col bg-white p-16 text-slate-900"
       style={{
         width: PAPER_W,
-        ...(mode === "preview" ? { height: PAPER_H } : { minHeight: PAPER_H }),
+        minHeight: PAPER_H,
         fontSize: settings.invoiceFontSize,
         fontFamily: `"${settings.englishFont}", "${settings.myanmarFont}", "Noto Sans Myanmar", ui-sans-serif, sans-serif`,
       }}
@@ -138,7 +138,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       </div>
 
       {/* Line items */}
-      <div className="flex-1">
+      <div className={mode === "preview" ? "flex-1" : "flex-none"}>
         <table className="w-full table-fixed text-left">
           <thead>
             <tr className="text-[11px] font-bold uppercase tracking-widest text-slate-500">

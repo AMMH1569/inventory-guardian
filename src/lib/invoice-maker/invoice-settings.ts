@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Json } from "@/integrations/supabase/types";
+import { saveSharedSettings, SETTINGS_QUERY_KEY, useSharedSettings } from "@/lib/shared-settings";
 import {
   DEFAULT_UNIT,
   isCurrency,
@@ -19,6 +22,7 @@ export type InvoiceSettings = {
   showTotalKg: boolean;
   defaultTaxName: string;
   defaultTaxRate: number;
+  defaultNotes: string;
   // Appearance settings
   myanmarFont: string;
   englishFont: string;
@@ -31,6 +35,9 @@ export type PaymentMethod = {
   label: string;
   accountName: string;
   accountNumber: string;
+  active: boolean;
+  isDefault: boolean;
+  sortOrder: number;
 };
 
 export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
@@ -39,24 +46,36 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
     label: "KBZ Special",
     accountName: "Yamin Shwe Sin Kyaw",
     accountNumber: "20913720900190501",
+    active: true,
+    isDefault: true,
+    sortOrder: 0,
   },
   {
     id: "kbz-pay",
     label: "KBZ Pay",
     accountName: "Yamin Shwe Sin Kyaw",
     accountNumber: "095203082",
+    active: true,
+    isDefault: false,
+    sortOrder: 1,
   },
   {
     id: "aya-pay",
     label: "AYA Pay",
     accountName: "Yamin Shwe Sin Kyaw",
     accountNumber: "095203082",
+    active: true,
+    isDefault: false,
+    sortOrder: 2,
   },
   {
     id: "aya-special",
     label: "AYA Special",
     accountName: "Yamin Shwe Sin Kyaw",
     accountNumber: "40029192102",
+    active: true,
+    isDefault: false,
+    sortOrder: 3,
   },
 ];
 
@@ -66,6 +85,17 @@ export function formatPaymentMethod(method: PaymentMethod) {
 
 export function formatPaymentMethods(methods: PaymentMethod[]) {
   return methods.map(formatPaymentMethod).join("\n\n");
+}
+
+export function mergePaymentMethods(methods: PaymentMethod[]) {
+  const merged = new Map(DEFAULT_PAYMENT_METHODS.map((method) => [method.id, method]));
+  for (const method of methods) merged.set(method.id, method);
+  return [...merged.values()].sort(
+    (a, b) =>
+      Number(b.isDefault) - Number(a.isDefault) ||
+      a.sortOrder - b.sortOrder ||
+      a.label.localeCompare(b.label),
+  );
 }
 
 export const MYANMAR_FONTS = ["Noto Sans Myanmar", "Padauk", "Noto Serif Myanmar"];
@@ -81,13 +111,39 @@ export const DEFAULT_SETTINGS: InvoiceSettings = {
   showTotalKg: true,
   defaultTaxName: "Tax",
   defaultTaxRate: 0,
+  defaultNotes: "",
   myanmarFont: "Noto Sans Myanmar",
   englishFont: "Inter",
   invoiceFontSize: 16,
   accentColor: "#2563eb",
 };
 
-const STORAGE_KEY = "invoice-settings-v1";
+export function validateInvoiceSettings(settings: InvoiceSettings) {
+  if (!isCurrency(settings.defaultCurrency)) throw new Error("Choose a supported invoice currency");
+  if (!(UNITS as readonly string[]).includes(settings.defaultUnit))
+    throw new Error("Choose a supported invoice unit");
+  if (!settings.invoicePrefix.trim() || settings.invoicePrefix.length > 20)
+    throw new Error("Invoice prefix must be between 1 and 20 characters");
+  if (
+    !Number.isInteger(settings.invoiceNumberPadding) ||
+    settings.invoiceNumberPadding < 1 ||
+    settings.invoiceNumberPadding > 10
+  )
+    throw new Error("Invoice number digits must be between 1 and 10");
+  if (!Number.isInteger(settings.nextInvoiceNumber) || settings.nextInvoiceNumber < 1)
+    throw new Error("Next invoice number must be a whole number above zero");
+  if (settings.defaultTaxRate < 0 || !Number.isFinite(settings.defaultTaxRate))
+    throw new Error("Default tax rate cannot be negative");
+  if (settings.invoiceFontSize < 12 || settings.invoiceFontSize > 22)
+    throw new Error("Invoice font size must be between 12 and 22 pixels");
+  if (!MYANMAR_FONTS.includes(settings.myanmarFont))
+    throw new Error("Choose a supported Myanmar font");
+  if (!ENGLISH_FONTS.includes(settings.englishFont))
+    throw new Error("Choose a supported English font");
+  if (!/^#[0-9a-f]{6}$/i.test(settings.accentColor)) throw new Error("Choose a valid accent color");
+  if (settings.defaultNotes.length > 2000)
+    throw new Error("Default invoice notes cannot exceed 2,000 characters");
+}
 
 /** Merges stored settings over the defaults so older/partial data never breaks. */
 export function normalizeSettings(raw: unknown): InvoiceSettings {
@@ -95,6 +151,20 @@ export function normalizeSettings(raw: unknown): InvoiceSettings {
   return {
     ...DEFAULT_SETTINGS,
     ...s,
+    invoicePrefix:
+      typeof s.invoicePrefix === "string" ? s.invoicePrefix : DEFAULT_SETTINGS.invoicePrefix,
+    invoiceNumberPadding:
+      typeof s.invoiceNumberPadding === "number" &&
+      Number.isInteger(s.invoiceNumberPadding) &&
+      s.invoiceNumberPadding > 0
+        ? Math.min(s.invoiceNumberPadding, 10)
+        : DEFAULT_SETTINGS.invoiceNumberPadding,
+    nextInvoiceNumber:
+      typeof s.nextInvoiceNumber === "number" &&
+      Number.isInteger(s.nextInvoiceNumber) &&
+      s.nextInvoiceNumber > 0
+        ? s.nextInvoiceNumber
+        : DEFAULT_SETTINGS.nextInvoiceNumber,
     defaultCurrency: isCurrency(s.defaultCurrency)
       ? s.defaultCurrency
       : DEFAULT_SETTINGS.defaultCurrency,
@@ -103,40 +173,51 @@ export function normalizeSettings(raw: unknown): InvoiceSettings {
       : DEFAULT_SETTINGS.defaultUnit,
     defaultPaymentStatus: s.defaultPaymentStatus === "paid" ? "paid" : "unpaid",
     invoiceFontSize: Number(s.invoiceFontSize) || DEFAULT_SETTINGS.invoiceFontSize,
+    defaultTaxName:
+      typeof s.defaultTaxName === "string" ? s.defaultTaxName : DEFAULT_SETTINGS.defaultTaxName,
+    defaultTaxRate:
+      typeof s.defaultTaxRate === "number" &&
+      Number.isFinite(s.defaultTaxRate) &&
+      s.defaultTaxRate >= 0
+        ? s.defaultTaxRate
+        : DEFAULT_SETTINGS.defaultTaxRate,
+    defaultNotes:
+      typeof s.defaultNotes === "string" ? s.defaultNotes : DEFAULT_SETTINGS.defaultNotes,
+    accentColor:
+      typeof s.accentColor === "string" && /^#[0-9a-f]{6}$/i.test(s.accentColor)
+        ? s.accentColor
+        : DEFAULT_SETTINGS.accentColor,
   };
 }
 
 export function formatInvoiceNumber(settings: InvoiceSettings) {
   return `${settings.invoicePrefix}${String(settings.nextInvoiceNumber).padStart(
     Math.max(0, settings.invoiceNumberPadding),
-    "0"
+    "0",
   )}`;
 }
 
-/** Settings persist with localStorage — the app has no backend today. */
 export function useInvoiceSettings() {
-  const [settings, setSettings] = useState<InvoiceSettings>(DEFAULT_SETTINGS);
-  const [loaded, setLoaded] = useState(false);
+  const queryClient = useQueryClient();
+  const sharedSettings = useSharedSettings();
+  const settings = normalizeSettings(sharedSettings.data?.["invoice_defaults"]);
+  const save = useCallback(
+    async (next: InvoiceSettings) => {
+      validateInvoiceSettings(next);
+      const normalized = normalizeSettings(next);
+      await saveSharedSettings({ invoice_defaults: normalized });
+      queryClient.setQueryData(SETTINGS_QUERY_KEY, (current: Record<string, Json> | undefined) => ({
+        ...current,
+        invoice_defaults: JSON.parse(JSON.stringify(normalized)) as Json,
+      }));
+    },
+    [queryClient],
+  );
 
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) setSettings(normalizeSettings(JSON.parse(raw)));
-    } catch {
-      /* ignore corrupt data — fall back to defaults */
-    }
-    setLoaded(true);
-  }, []);
-
-  const save = useCallback((next: InvoiceSettings) => {
-    const normalized = normalizeSettings(next);
-    setSettings(normalized);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-    } catch {
-      /* storage unavailable (private mode) — keep in-memory value */
-    }
-  }, []);
-
-  return { settings, save, loaded };
+  return {
+    settings,
+    save,
+    loaded: sharedSettings.isSuccess,
+    error: sharedSettings.error,
+  };
 }

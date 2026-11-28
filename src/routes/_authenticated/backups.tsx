@@ -41,6 +41,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { downloadBlob, formatDateTime } from "@/lib/inventory";
+import { normalizeBackupSettings, useSharedSettings } from "@/lib/shared-settings";
 
 export const Route = createFileRoute("/_authenticated/backups")({
   beforeLoad: async () => {
@@ -83,6 +84,8 @@ type BackupRow = {
 
 function BackupsPage() {
   const qc = useQueryClient();
+  const sharedSettings = useSharedSettings();
+  const backupSettings = normalizeBackupSettings(sharedSettings.data?.["backup"]);
   const runCreate = useServerFn(createBackup);
   const runDownload = useServerFn(downloadBackupArchive);
   const runRestore = useServerFn(restoreBackup);
@@ -204,6 +207,14 @@ function BackupsPage() {
           </>
         }
       />
+      {sharedSettings.isError ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-md border border-destructive/40 p-3 text-sm text-destructive"
+        >
+          Could not load backup schedule settings: {sharedSettings.error.message}
+        </p>
+      ) : null}
 
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
         <div className="panel p-4">
@@ -230,9 +241,16 @@ function BackupsPage() {
         <div className="panel p-4">
           <p className="text-sm text-muted-foreground">Automatic backups</p>
           <p className="mt-1 flex items-center gap-2 font-medium">
-            <ShieldCheck className="size-4 text-primary" /> Scheduled daily
+            <ShieldCheck className="size-4 text-primary" />
+            {backupSettings.auto_enabled
+              ? `Daily at ${backupSettings.schedule_time} (${backupSettings.timezone})`
+              : "Disabled"}
           </p>
-          <p className="text-sm text-muted-foreground">Failures are recorded in the list below.</p>
+          <p className="text-sm text-muted-foreground">
+            {backupSettings.auto_enabled
+              ? "Failures are recorded in the list below."
+              : "Enable automatic backups in Settings to resume scheduled recovery points."}
+          </p>
         </div>
       </div>
 

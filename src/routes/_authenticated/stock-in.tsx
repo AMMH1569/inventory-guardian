@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowDownToLine, Check, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 
@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/table";
 import { CURRENCIES, CURRENCY_LABELS, formatDate, money, type Currency } from "@/lib/inventory";
 import { StockMovementEditDialog } from "@/components/stock-movement-edit-dialog";
+import { normalizeInventoryDefaults, useSharedSettings } from "@/lib/shared-settings";
 
 export const Route = createFileRoute("/_authenticated/stock-in")({
   head: () => ({
@@ -75,12 +76,26 @@ const empty = {
 
 function StockInPage() {
   const qc = useQueryClient();
+  const sharedSettings = useSharedSettings();
+  const defaults = normalizeInventoryDefaults(sharedSettings.data?.["inventory_defaults"]);
   const [form, setForm] = useState(() => ({
     ...empty,
     items: [newStockInItem("initial-stock-in-item")],
   }));
+  const defaultsApplied = useRef(false);
   const [openProductId, setOpenProductId] = useState<string | null>(null);
   const [editingMovementId, setEditingMovementId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!sharedSettings.isSuccess || defaultsApplied.current) return;
+    defaultsApplied.current = true;
+    setForm((current) => ({
+      ...current,
+      currency: defaults.stock_in_currency,
+      carry_fee_currency: defaults.carry_fee_currency,
+      order_fee_currency: defaults.order_fee_currency,
+    }));
+  }, [sharedSettings.isSuccess, defaults]);
 
   const products = useQuery({
     queryKey: ["products-active"],
@@ -111,6 +126,13 @@ function StockInPage() {
 
   const submit = useMutation({
     mutationFn: async () => {
+      if (!sharedSettings.isSuccess) {
+        throw new Error(
+          sharedSettings.error instanceof Error
+            ? `Could not load shared settings: ${sharedSettings.error.message}`
+            : "Shared settings are still loading",
+        );
+      }
       if (form.items.length === 0) throw new Error("Add at least one product");
       for (const [index, item] of form.items.entries()) {
         if (!item.product_id) throw new Error(`Choose a product for item ${index + 1}`);
@@ -143,7 +165,13 @@ function StockInPage() {
       toast.success(
         `${form.items.length} stock-in item${form.items.length === 1 ? "" : "s"} recorded`,
       );
-      setForm({ ...empty, items: [newStockInItem()] });
+      setForm({
+        ...empty,
+        currency: defaults.stock_in_currency,
+        carry_fee_currency: defaults.carry_fee_currency,
+        order_fee_currency: defaults.order_fee_currency,
+        items: [newStockInItem()],
+      });
       setOpenProductId(null);
       qc.invalidateQueries();
     },
@@ -167,6 +195,14 @@ function StockInPage() {
         title="Stock In"
         description="Record one or more incoming products in a single order."
       />
+      {sharedSettings.isError ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-md border border-destructive/40 p-3 text-sm text-destructive"
+        >
+          Could not load shared defaults: {sharedSettings.error.message}
+        </p>
+      ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,420px)_1fr]">
         <form

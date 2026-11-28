@@ -228,6 +228,24 @@ Make the retention policy configurable.
 
 Do not claim a backup exists unless it was actually created successfully.
 
+Admins can configure the daily run time and IANA timezone from Settings. The database scheduler
+checks the selected local time and creates at most one automatic backup per local calendar day.
+
+==================================================
+
+SHARED SETTINGS AND ACCOUNT SECURITY
+
+==================================================
+
+Admin settings are stored centrally and shared across staff devices. They include the business
+profile used for new invoices, invoice numbering/tax/appearance defaults, payment methods, Stock
+In/Out defaults, new-product defaults, backup retention and backup scheduling. Existing invoices
+retain their saved business and payment details.
+
+Users can change their own password after confirming the current password. Administrators can
+send a secure password-reset email to another account. Configure the `/auth` redirect URL in
+Supabase Auth and ensure Supabase email delivery is enabled for password recovery.
+
 ==================================================
 
 INCOMING INVENTORY (IN)

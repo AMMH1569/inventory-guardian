@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowUpFromLine, Check, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 
@@ -38,9 +38,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { CURRENCIES, CURRENCY_LABELS, formatDate, money, type Currency } from "@/lib/inventory";
 import { StockMovementEditDialog } from "@/components/stock-movement-edit-dialog";
+import { normalizeInventoryDefaults, useSharedSettings } from "@/lib/shared-settings";
 
 export const Route = createFileRoute("/_authenticated/stock-out")({
   head: () => ({
@@ -77,14 +85,27 @@ const empty = {
 
 function StockOutPage() {
   const qc = useQueryClient();
+  const sharedSettings = useSharedSettings();
+  const defaults = normalizeInventoryDefaults(sharedSettings.data?.["inventory_defaults"]);
   const [form, setForm] = useState(() => ({
     ...empty,
     items: [newStockOutItem("initial-stock-out-item")],
   }));
+  const defaultsApplied = useRef(false);
   const [editingMovementId, setEditingMovementId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [recipientPickerOpen, setRecipientPickerOpen] = useState(false);
   const [recipientSearch, setRecipientSearch] = useState("");
+
+  useEffect(() => {
+    if (!sharedSettings.isSuccess || defaultsApplied.current) return;
+    defaultsApplied.current = true;
+    setForm((current) => ({
+      ...current,
+      currency: defaults.stock_out_currency,
+      payment_status: defaults.stock_out_payment_status,
+    }));
+  }, [sharedSettings.isSuccess, defaults]);
 
   const products = useQuery({
     queryKey: ["products-active"],
@@ -128,6 +149,13 @@ function StockOutPage() {
 
   const submit = useMutation({
     mutationFn: async () => {
+      if (!sharedSettings.isSuccess) {
+        throw new Error(
+          sharedSettings.error instanceof Error
+            ? `Could not load shared settings: ${sharedSettings.error.message}`
+            : "Shared settings are still loading",
+        );
+      }
       if (!form.shop_id && !form.customer_name.trim())
         throw new Error("Choose a shop or enter a customer name");
       if (form.items.length === 0) throw new Error("Add at least one product");
@@ -154,8 +182,15 @@ function StockOutPage() {
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success(`${form.items.length} stock-out item${form.items.length === 1 ? "" : "s"} recorded`);
-      setForm({ ...empty, items: [newStockOutItem()] });
+      toast.success(
+        `${form.items.length} stock-out item${form.items.length === 1 ? "" : "s"} recorded`,
+      );
+      setForm({
+        ...empty,
+        currency: defaults.stock_out_currency,
+        payment_status: defaults.stock_out_payment_status,
+        items: [newStockOutItem()],
+      });
       setRecipientSearch("");
       setRecipientPickerOpen(false);
       setConfirming(false);
@@ -167,10 +202,7 @@ function StockOutPage() {
     },
   });
 
-  const updateItem = (
-    id: string,
-    patch: Partial<ReturnType<typeof newStockOutItem>>,
-  ) => {
+  const updateItem = (id: string, patch: Partial<ReturnType<typeof newStockOutItem>>) => {
     setForm((current) => ({
       ...current,
       items: current.items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
@@ -202,6 +234,14 @@ function StockOutPage() {
         title="Stock Out"
         description="Send one or more products to a shop or customer in a single order."
       />
+      {sharedSettings.isError ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-md border border-destructive/40 p-3 text-sm text-destructive"
+        >
+          Could not load shared defaults: {sharedSettings.error.message}
+        </p>
+      ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,420px)_1fr]">
         <form
@@ -229,16 +269,15 @@ function StockOutPage() {
                   aria-expanded={recipientPickerOpen}
                   className="w-full justify-between font-normal"
                 >
-                  <span className={form.customer_name ? "truncate" : "truncate text-muted-foreground"}>
+                  <span
+                    className={form.customer_name ? "truncate" : "truncate text-muted-foreground"}
+                  >
                     {form.customer_name || "Choose a shop or type a customer name"}
                   </span>
                   <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                 </Button>
               </PopoverTrigger>
-              <PopoverContent
-                className="w-[--radix-popover-trigger-width] p-0"
-                align="start"
-              >
+              <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
                 <Command shouldFilter>
                   <CommandInput
                     placeholder="Search shops or type a customer name..."
@@ -289,8 +328,7 @@ function StockOutPage() {
                     )}
                     {recipientSearch.trim() &&
                       !(shops.data ?? []).some(
-                        (shop) =>
-                          shop.name.toLowerCase() === recipientSearch.trim().toLowerCase(),
+                        (shop) => shop.name.toLowerCase() === recipientSearch.trim().toLowerCase(),
                       ) && (
                         <CommandGroup heading="Customer">
                           <CommandItem
@@ -321,16 +359,20 @@ function StockOutPage() {
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => setForm((current) => ({
-                  ...current,
-                  items: [...current.items, newStockOutItem()],
-                }))}
+                onClick={() =>
+                  setForm((current) => ({
+                    ...current,
+                    items: [...current.items, newStockOutItem()],
+                  }))
+                }
               >
                 <Plus className="size-4" /> Add product
               </Button>
             </div>
             {form.items.map((item, index) => {
-              const selected = (products.data ?? []).find((product) => product.id === item.product_id);
+              const selected = (products.data ?? []).find(
+                (product) => product.id === item.product_id,
+              );
               const shortfall =
                 selected !== undefined && Number(item.quantity) > selected.current_stock;
               return (
@@ -346,7 +388,9 @@ function StockOutPage() {
                         onClick={() =>
                           setForm((current) => ({
                             ...current,
-                            items: current.items.filter((currentItem) => currentItem.id !== item.id),
+                            items: current.items.filter(
+                              (currentItem) => currentItem.id !== item.id,
+                            ),
                           }))
                         }
                       >
@@ -363,11 +407,7 @@ function StockOutPage() {
                       <SelectTrigger id={`stock-out-product-${item.id}`}>
                         <SelectValue placeholder="Choose a product" />
                       </SelectTrigger>
-                      <SelectContent
-                        side="bottom"
-                        avoidCollisions={false}
-                        className="max-h-64"
-                      >
+                      <SelectContent side="bottom" avoidCollisions={false} className="max-h-64">
                         {(products.data ?? [])
                           .filter(
                             (product) =>
@@ -403,7 +443,9 @@ function StockOutPage() {
                         step="0.01"
                         min={0}
                         value={item.unit_price}
-                        onChange={(event) => updateItem(item.id, { unit_price: event.target.value })}
+                        onChange={(event) =>
+                          updateItem(item.id, { unit_price: event.target.value })
+                        }
                       />
                     </div>
                   </div>
@@ -475,15 +517,16 @@ function StockOutPage() {
 
           <div className="space-y-2">
             <Label>Note</Label>
-            <Textarea value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+            <Textarea
+              value={form.note}
+              onChange={(e) => setForm({ ...form, note: e.target.value })}
+            />
           </div>
 
           <div className="rounded-md bg-secondary p-3 text-sm">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Order total</span>
-              <span className="font-medium">
-                {money(saleTotal, form.currency)}
-              </span>
+              <span className="font-medium">{money(saleTotal, form.currency)}</span>
             </div>
           </div>
 

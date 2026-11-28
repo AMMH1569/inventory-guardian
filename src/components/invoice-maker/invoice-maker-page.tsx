@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,7 +13,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, Trash2, Download, Settings, Printer, History, Eye, Save, X, Pencil, ArrowLeft, Calendar } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  Download,
+  Settings,
+  Printer,
+  History,
+  Eye,
+  Save,
+  X,
+  Pencil,
+  ArrowLeft,
+  Calendar,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -53,6 +67,7 @@ import {
   formatPaymentMethod,
   formatPaymentMethods,
   formatInvoiceNumber,
+  mergePaymentMethods,
   type PaymentMethod,
   useInvoiceSettings,
   type InvoiceSettings,
@@ -61,9 +76,19 @@ import {
   addInvoicePaymentMethod,
   listInvoicePaymentMethods,
 } from "@/lib/invoice-maker/payment-methods.functions";
+import {
+  DEFAULT_COMPANY_SETTINGS,
+  normalizeCompanySettings,
+  useSharedSettings,
+} from "@/lib/shared-settings";
 import { InvoiceSettingsDialog } from "@/components/invoice-maker/invoice-settings-dialog";
 import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
-import { InvoicePaper, PAPER_H, PAPER_W, formatDate } from "@/components/invoice-maker/invoice-paper";
+import {
+  InvoicePaper,
+  PAPER_H,
+  PAPER_W,
+  formatDate,
+} from "@/components/invoice-maker/invoice-paper";
 import { InventoryProductPicker } from "@/components/invoice-maker/inventory-product-picker";
 import {
   ensureReference,
@@ -73,9 +98,23 @@ import {
 
 const today = () => new Date().toISOString().slice(0, 10);
 const uid = () => Math.random().toString(36).slice(2, 9);
-const DEFAULT_LOGO_URL = "/42-united-logo.jpg";
 
-function createFreshInvoice(settings: InvoiceSettings): Invoice {
+function companyDetails(company: ReturnType<typeof normalizeCompanySettings>) {
+  return [
+    company.address,
+    company.phone && `Phone: ${company.phone}`,
+    company.email && `Email: ${company.email}`,
+    company.tax_id && `Tax ID: ${company.tax_id}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function createFreshInvoice(
+  settings: InvoiceSettings,
+  company = DEFAULT_COMPANY_SETTINGS,
+  paymentMethods: PaymentMethod[] = DEFAULT_PAYMENT_METHODS,
+): Invoice {
   return {
     invoiceNumber: formatInvoiceNumber(settings),
     date: today(),
@@ -83,25 +122,31 @@ function createFreshInvoice(settings: InvoiceSettings): Invoice {
     paymentStatus: settings.defaultPaymentStatus,
     inventoryReference: crypto.randomUUID(),
     taxRate: settings.defaultTaxRate,
-    fromName: "",
-    fromDetails: "",
-    logoUrl: DEFAULT_LOGO_URL,
+    fromName: company.name,
+    fromDetails: companyDetails(company),
+    logoUrl: company.logo_url,
     toName: "",
     toDetails: "",
     items: [{ id: uid(), description: "", quantity: 1, unit: settings.defaultUnit, rate: 0 }],
     discount: 0,
     shippingFee: 0,
     deliveryFee: 0,
-    notes: "",
-    paymentDetails: formatPaymentMethods(DEFAULT_PAYMENT_METHODS),
+    notes: settings.defaultNotes,
+    paymentDetails: formatPaymentMethods(paymentMethods.filter((method) => method.active)),
   };
 }
 
 export function InvoiceMakerPage() {
   const qc = useQueryClient();
   const { settings, save, loaded } = useInvoiceSettings();
-  const { records, save: saveToHistory, update: updateHistoryRecord, remove: removeFromHistory } =
-    useInvoiceHistory();
+  const sharedSettingsQuery = useSharedSettings();
+  const company = normalizeCompanySettings(sharedSettingsQuery.data?.["company"]);
+  const {
+    records,
+    save: saveToHistory,
+    update: updateHistoryRecord,
+    remove: removeFromHistory,
+  } = useInvoiceHistory();
   const runListPaymentMethods = useServerFn(listInvoicePaymentMethods);
   const runAddPaymentMethod = useServerFn(addInvoicePaymentMethod);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -110,6 +155,20 @@ export function InvoiceMakerPage() {
     label: "",
     accountName: "",
     accountNumber: "",
+  });
+  const isAdminQuery = useQuery({
+    queryKey: ["invoice-settings-admin"],
+    queryFn: async () => {
+      const { data: user, error: userError } = await supabase.auth.getUser();
+      if (userError) throw userError;
+      if (!user.user) return false;
+      const { data, error } = await supabase.rpc("has_role", {
+        _user_id: user.user.id,
+        _role: "admin",
+      });
+      if (error) throw error;
+      return data;
+    },
   });
   const [view, setView] = useState<"editor" | "history">("editor");
   const [dlRecord, setDlRecord] = useState<HistoryRecord | null>(null);
@@ -125,21 +184,25 @@ export function InvoiceMakerPage() {
     queryFn: () => runListPaymentMethods({}),
   });
   const paymentMethods = useMemo(
-    () => [...DEFAULT_PAYMENT_METHODS, ...(paymentMethodsQuery.data ?? [])],
+    () => mergePaymentMethods(paymentMethodsQuery.data ?? []),
     [paymentMethodsQuery.data],
   );
 
-  const [invoice, setInvoice] = useState<Invoice>(() =>
-    createFreshInvoice(DEFAULT_SETTINGS)
-  );
+  const [invoice, setInvoice] = useState<Invoice>(() => createFreshInvoice(DEFAULT_SETTINGS));
   const selectedPaymentMethod =
-    paymentMethods.find((method) => formatPaymentMethod(method) === invoice.paymentDetails)?.id ??
-    "custom";
+    paymentMethods.find(
+      (method) => method.active && formatPaymentMethod(method) === invoice.paymentDetails,
+    )?.id ?? "custom";
 
   const applied = useRef(false);
-  // Apply saved admin defaults to the (still untouched) draft invoice.
   useEffect(() => {
-    if (!loaded || applied.current) return;
+    if (
+      !loaded ||
+      !sharedSettingsQuery.isSuccess ||
+      !paymentMethodsQuery.isSuccess ||
+      applied.current
+    )
+      return;
     applied.current = true;
     setInvoice((p) => ({
       ...p,
@@ -147,9 +210,27 @@ export function InvoiceMakerPage() {
       currency: settings.defaultCurrency,
       taxRate: settings.defaultTaxRate,
       paymentStatus: settings.defaultPaymentStatus,
+      fromName: company.name,
+      fromDetails: companyDetails(company),
+      logoUrl: company.logo_url,
+      notes: settings.defaultNotes,
+      paymentDetails: formatPaymentMethods(paymentMethods.filter((method) => method.active)),
       items: p.items.map((i) => ({ ...i, unit: i.unit ?? settings.defaultUnit })),
     }));
-  }, [loaded, settings]);
+  }, [
+    loaded,
+    sharedSettingsQuery.isSuccess,
+    paymentMethodsQuery.isSuccess,
+    settings,
+    company,
+    paymentMethods,
+  ]);
+
+  useEffect(() => {
+    if (sharedSettingsQuery.error) {
+      toast.error(`Could not load shared settings: ${sharedSettingsQuery.error.message}`);
+    }
+  }, [sharedSettingsQuery.error]);
 
   const set = <K extends keyof Invoice>(key: K, value: Invoice[K]) =>
     setInvoice((p) => ({ ...p, [key]: value }));
@@ -203,7 +284,7 @@ export function InvoiceMakerPage() {
       toast.success(
         result.format === "zip"
           ? `Downloaded ${result.pageCount} invoice pages as a ZIP of images.`
-          : "Invoice image downloaded."
+          : "Invoice image downloaded.",
       );
     } catch (error) {
       console.error("Invoice image export failed", error);
@@ -252,9 +333,15 @@ export function InvoiceMakerPage() {
     setEditingHistoryId(record.id);
   };
 
-  const onSaveSettings = (next: InvoiceSettings) => {
-    save(next);
-    setInvoice((p) => ({ ...p, currency: p.currency || next.defaultCurrency }));
+  const onSaveSettings = async (next: InvoiceSettings) => {
+    try {
+      await save(next);
+      setInvoice((p) => ({ ...p, currency: p.currency || next.defaultCurrency }));
+      toast.success("Shared invoice settings saved");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save invoice settings");
+      throw error;
+    }
   };
 
   /**
@@ -287,22 +374,31 @@ export function InvoiceMakerPage() {
       if (editingHistoryId) {
         updateHistoryRecord(editingHistoryId, finalInvoice);
         setEditingHistoryId(null);
-        setInvoice(createFreshInvoice(settings));
+        setInvoice(createFreshInvoice(settings, company, paymentMethods));
       } else {
         const nextSettings = {
           ...settings,
           nextInvoiceNumber: settings.nextInvoiceNumber + 1,
         };
         saveToHistory(finalInvoice);
-        save(nextSettings);
-        setInvoice(createFreshInvoice(nextSettings));
+        try {
+          await save(nextSettings);
+          setInvoice(createFreshInvoice(nextSettings, company, paymentMethods));
+        } catch (error) {
+          toast.error(
+            `Invoice saved, but the next invoice number could not be updated: ${
+              error instanceof Error ? error.message : "Unknown error"
+            }`,
+          );
+          setInvoice(createFreshInvoice(settings, company, paymentMethods));
+          return;
+        }
       }
       toast.success("The invoice has been saved.");
     } finally {
       setSaving(false);
     }
   };
-
 
   return (
     <div className="flex min-h-screen flex-col bg-background lg:h-screen lg:flex-row lg:overflow-hidden">
@@ -323,14 +419,16 @@ export function InvoiceMakerPage() {
             >
               <History className="mr-2 h-3.5 w-3.5" /> History
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="shrink-0"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <Settings className="mr-2 h-3.5 w-3.5" /> Settings
-            </Button>
+            {isAdminQuery.data ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Settings className="mr-2 h-3.5 w-3.5" /> Settings
+              </Button>
+            ) : null}
           </div>
         </div>
 
@@ -623,9 +721,7 @@ export function InvoiceMakerPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium">
-                  {settings.defaultTaxName || "Tax"} %
-                </Label>
+                <Label className="text-xs font-medium">{settings.defaultTaxName || "Tax"} %</Label>
                 <Input
                   type="number"
                   min={0}
@@ -692,7 +788,7 @@ export function InvoiceMakerPage() {
                 <Select
                   value={selectedPaymentMethod}
                   onValueChange={(id) => {
-                    const method = paymentMethods.find((item) => item.id === id);
+                    const method = paymentMethods.find((item) => item.id === id && item.active);
                     if (method) set("paymentDetails", formatPaymentMethod(method));
                   }}
                 >
@@ -701,21 +797,25 @@ export function InvoiceMakerPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="custom">Manual / custom details</SelectItem>
-                    {paymentMethods.map((method) => (
-                      <SelectItem key={method.id} value={method.id}>
-                        {method.label} · {method.accountNumber}
-                      </SelectItem>
-                    ))}
+                    {paymentMethods
+                      .filter((method) => method.active)
+                      .map((method) => (
+                        <SelectItem key={method.id} value={method.id}>
+                          {method.label} · {method.accountNumber}
+                        </SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="shrink-0"
-                  onClick={() => setPaymentMethodDialogOpen(true)}
-                >
-                  <Plus className="mr-1 h-4 w-4" /> Add
-                </Button>
+                {isAdminQuery.data ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => setPaymentMethodDialogOpen(true)}
+                  >
+                    <Plus className="mr-1 h-4 w-4" /> Add
+                  </Button>
+                ) : null}
               </div>
               {paymentMethodsQuery.isError && (
                 <p className="text-xs text-destructive">
@@ -802,6 +902,9 @@ export function InvoiceMakerPage() {
                     addPaymentMethodMutation.mutate({
                       id: crypto.randomUUID(),
                       ...paymentMethodDraft,
+                      active: true,
+                      isDefault: false,
+                      sortOrder: paymentMethods.length,
                     })
                   }
                 >
@@ -884,12 +987,14 @@ export function InvoiceMakerPage() {
         <InvoicePaper ref={printRef} invoice={invoice} settings={settings} mode="print" />
       </div>
 
-      <InvoiceSettingsDialog
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        settings={settings}
-        onSave={onSaveSettings}
-      />
+      {isAdminQuery.data ? (
+        <InvoiceSettingsDialog
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          settings={settings}
+          onSave={onSaveSettings}
+        />
+      ) : null}
 
       <AlertDialog open={!!recordToDelete} onOpenChange={() => setRecordToDelete(null)}>
         <AlertDialogContent>
@@ -927,7 +1032,6 @@ export function InvoiceMakerPage() {
                 }
               }}
             >
-
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -960,16 +1064,26 @@ function InvoicePreview({
   busy: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const paperRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
+  const [paperHeight, setPaperHeight] = useState(PAPER_H);
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
+    const paper = paperRef.current;
+    if (!el || !paper) return;
     const update = () => setScale(Math.min(1, el.clientWidth / PAPER_W));
+    const updateHeight = () => setPaperHeight(paper.scrollHeight);
     update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
+    updateHeight();
+    const containerObserver = new ResizeObserver(update);
+    const paperObserver = new ResizeObserver(updateHeight);
+    containerObserver.observe(el);
+    paperObserver.observe(paper);
+    return () => {
+      containerObserver.disconnect();
+      paperObserver.disconnect();
+    };
   }, []);
 
   return (
@@ -996,27 +1110,20 @@ function InvoicePreview({
         </Button>
       </div>
 
-      <div className="overflow-hidden rounded-2xl shadow-2xl" style={{ height: PAPER_H * scale }}>
+      <div className="rounded-2xl shadow-2xl" style={{ height: paperHeight * scale }}>
         <div style={{ transform: `scale(${scale})`, transformOrigin: "top left" }}>
-          <InvoicePaper invoice={invoice} settings={settings} mode="preview" />
+          <InvoicePaper ref={paperRef} invoice={invoice} settings={settings} mode="preview" />
         </div>
       </div>
 
       <p className="mt-4 text-center text-xs text-preview-foreground/60">
-        PDF download and print match this layout at A4 size.
+        Long invoices continue onto additional PDF or image pages.
       </p>
     </div>
   );
 }
 
-type DateFilter =
-  | "all"
-  | "today"
-  | "yesterday"
-  | "week"
-  | "month"
-  | "monthYear"
-  | "custom";
+type DateFilter = "all" | "today" | "yesterday" | "week" | "month" | "monthYear" | "custom";
 
 const HONORIFICS = [
   { key: "u", label: "U / ဦး" },
@@ -1053,7 +1160,7 @@ function matchesDateFilter(
   filter: DateFilter,
   customStart: string,
   customEnd: string,
-  monthYear: string
+  monthYear: string,
 ) {
   if (filter === "all") return true;
   const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00`) : new Date(iso);
@@ -1119,18 +1226,20 @@ function HistoryPanel({
   const filtered = useMemo(() => {
     return records
       .filter((r) =>
-        matchesDateFilter(r.invoice.date || r.savedAt, dateFilter, customStart, customEnd, monthYear)
+        matchesDateFilter(
+          r.invoice.date || r.savedAt,
+          dateFilter,
+          customStart,
+          customEnd,
+          monthYear,
+        ),
       )
-      .filter(
-        (r) =>
-          person === "all" ||
-          matchesHonorific(r.invoice.toName || "", person)
-      )
+      .filter((r) => person === "all" || matchesHonorific(r.invoice.toName || "", person))
       .slice()
       .sort(
         (a, b) =>
           new Date(b.invoice.date || b.savedAt).getTime() -
-          new Date(a.invoice.date || a.savedAt).getTime()
+          new Date(a.invoice.date || a.savedAt).getTime(),
       );
   }, [records, dateFilter, customStart, customEnd, monthYear, person]);
 
@@ -1152,12 +1261,7 @@ function HistoryPanel({
   return (
     <div className="mx-auto w-full max-w-4xl">
       <div className="mb-6 flex items-center gap-3">
-        <Button
-          variant="outline"
-          size="sm"
-          className="shrink-0 bg-card"
-          onClick={onBack}
-        >
+        <Button variant="outline" size="sm" className="shrink-0 bg-card" onClick={onBack}>
           <ArrowLeft className="mr-2 h-3.5 w-3.5" /> Back
         </Button>
         <h2 className="text-xl font-bold text-preview-foreground">Invoice History</h2>
@@ -1184,10 +1288,7 @@ function HistoryPanel({
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs font-medium">Filter</Label>
-          <Select
-            value={person}
-            onValueChange={(v) => setPerson(v as "all" | HonorificKey)}
-          >
+          <Select value={person} onValueChange={(v) => setPerson(v as "all" | HonorificKey)}>
             <SelectTrigger className="h-10">
               <SelectValue />
             </SelectTrigger>

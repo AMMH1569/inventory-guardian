@@ -55,6 +55,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { CURRENCIES, formatDate, logAudit, type Product } from "@/lib/inventory";
+import { normalizeInventoryDefaults, useSharedSettings } from "@/lib/shared-settings";
 
 export const Route = createFileRoute("/_authenticated/products")({
   head: () => ({
@@ -94,6 +95,8 @@ const emptyForm: FormState = {
 
 function ProductsPage() {
   const qc = useQueryClient();
+  const sharedSettings = useSharedSettings();
+  const inventoryDefaults = normalizeInventoryDefaults(sharedSettings.data?.["inventory_defaults"]);
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [sort, setSort] = useState("name");
@@ -202,11 +205,30 @@ function ProductsPage() {
         title="Products"
         description="Catalogue of every item you buy and sell. Archiving keeps all history intact."
         actions={
-          <Button size="sm" onClick={() => setForm({ ...emptyForm })}>
+          <Button
+            size="sm"
+            onClick={() =>
+              setForm({
+                ...emptyForm,
+                cost_currency: inventoryDefaults.product_cost_currency,
+                min_stock: String(inventoryDefaults.product_min_stock),
+                status: inventoryDefaults.product_status,
+              })
+            }
+            disabled={sharedSettings.isLoading || sharedSettings.isError}
+          >
             <Plus className="size-4" /> Add product
           </Button>
         }
       />
+      {sharedSettings.isError ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-md border border-destructive/40 p-3 text-sm text-destructive"
+        >
+          Could not load shared defaults: {sharedSettings.error.message}
+        </p>
+      ) : null}
 
       <div className="panel mb-4 flex flex-wrap items-end gap-3 p-4">
         <div className="min-w-56 flex-1">
