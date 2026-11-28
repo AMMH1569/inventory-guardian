@@ -275,7 +275,7 @@ export async function generateInvoicePdf(node: HTMLElement, invoice: Invoice) {
   doc.save(`Invoice-${invoice.invoiceNumber || "draft"}.pdf`);
 }
 
-/** Saves one-page invoices as PNGs and long invoices as a ZIP of page PNGs. */
+/** Shares invoice PNGs to the device share sheet when available, otherwise downloads them. */
 export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) {
   const { default: html2canvas } = await import("html2canvas-pro");
   const width = node.scrollWidth;
@@ -285,7 +285,7 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
   const pageCssHeight = (width * 297) / 210;
   const pageCount = Math.max(1, Math.ceil(height / pageCssHeight));
   const baseName = `Invoice-${invoice.invoiceNumber || "draft"}`;
-  const zip = pageCount > 1 ? new (await import("jszip")).default() : null;
+  const pages: File[] = [];
 
   for (let page = 0; page < pageCount; page++) {
     const y = page * pageCssHeight;
@@ -303,22 +303,44 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
 
     try {
       const blob = await canvasToBlob(canvas, "image/png");
-      if (zip) {
-        zip.file(`${baseName}-page-${String(page + 1).padStart(3, "0")}.png`, blob);
-      } else {
-        downloadBlob(blob, `${baseName}.png`);
-      }
+      const filename =
+        pageCount > 1
+          ? `${baseName}-page-${String(page + 1).padStart(3, "0")}.png`
+          : `${baseName}.png`;
+      pages.push(new File([blob], filename, { type: "image/png" }));
     } finally {
       canvas.width = 0;
       canvas.height = 0;
     }
   }
 
-  if (zip) {
-    const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
-    downloadBlob(blob, `${baseName}-pages.zip`);
+  if (typeof navigator.share === "function" && navigator.canShare?.({ files: pages })) {
+    try {
+      await navigator.share({
+        files: pages,
+        title: baseName,
+      });
+      return { pageCount, format: "png" as const, action: "shared" as const };
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return { pageCount, format: "png" as const, action: "cancelled" as const };
+      }
+      throw error;
+    }
   }
-  return { pageCount, format: zip ? "zip" as const : "png" as const };
+
+  if (pages.length === 1) {
+    const page = pages[0];
+    if (!page) throw new Error("Could not generate the invoice image.");
+    downloadBlob(page, page.name);
+    return { pageCount, format: "png" as const, action: "downloaded" as const };
+  }
+
+  const zip = new (await import("jszip")).default();
+  pages.forEach((page) => zip.file(page.name, page));
+  const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
+  downloadBlob(blob, `${baseName}-pages.zip`);
+  return { pageCount, format: "zip" as const, action: "downloaded" as const };
 }
 
 function canvasToBlob(
