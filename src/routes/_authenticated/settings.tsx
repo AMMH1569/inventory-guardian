@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { redirect } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { Mail, Plus } from "lucide-react";
+import { ImageIcon, Mail, Plus, Trash2, Upload } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -122,10 +122,12 @@ function SettingsPage() {
   });
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [company, setCompany] = useState(DEFAULT_COMPANY_SETTINGS);
+  const [logoUploading, setLogoUploading] = useState(false);
   const [backup, setBackup] = useState(DEFAULT_BACKUP_SETTINGS);
   const [invoice, setInvoice] = useState(DEFAULT_SETTINGS);
   const [inventoryDefaults, setInventoryDefaults] = useState(DEFAULT_INVENTORY_DEFAULTS);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>(DEFAULT_PAYMENT_METHODS);
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
   const accounts = useQuery({
     queryKey: ["accounts"],
@@ -241,6 +243,40 @@ function SettingsPage() {
     ]);
   };
 
+  const uploadCompanyLogo = async (file: File) => {
+    const extensionByType: Record<string, string> = {
+      "image/jpeg": "jpg",
+      "image/png": "png",
+      "image/webp": "webp",
+    };
+    const extension = extensionByType[file.type];
+    if (!extension) {
+      toast.error("Choose a PNG, JPEG, or WebP image");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Logo image must be smaller than 5 MB");
+      return;
+    }
+
+    setLogoUploading(true);
+    try {
+      const path = `${crypto.randomUUID()}.${extension}`;
+      const { error } = await supabase.storage
+        .from("company-logos")
+        .upload(path, file, { contentType: file.type, upsert: false });
+      if (error) throw new Error(error.message);
+      const { data } = supabase.storage.from("company-logos").getPublicUrl(path);
+      if (!data.publicUrl) throw new Error("Could not create a public link for the uploaded logo");
+      setCompany((current) => ({ ...current, logo_url: data.publicUrl }));
+      toast.success("Logo uploaded. Save settings to apply it to new invoices.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not upload the logo");
+    } finally {
+      setLogoUploading(false);
+    }
+  };
+
   const createAccountMutation = useMutation({
     mutationFn: () =>
       runCreateAccount({
@@ -338,13 +374,61 @@ function SettingsPage() {
             />
           </div>
           <div className="space-y-2">
-            <Label>Logo image URL</Label>
-            <Input
-              type="url"
-              placeholder="https://example.com/logo.png"
-              value={company.logo_url}
-              onChange={(e) => setCompany({ ...company, logo_url: e.target.value })}
-            />
+            <Label>Business logo</Label>
+            <div className="flex items-center gap-3">
+              <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-background">
+                {company.logo_url ? (
+                  <img
+                    src={company.logo_url}
+                    alt="Business logo preview"
+                    className="size-full object-contain"
+                  />
+                ) : (
+                  <ImageIcon className="size-6 text-muted-foreground" />
+                )}
+              </div>
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void uploadCompanyLogo(file);
+                }}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={logoUploading}
+                  onClick={() => logoInputRef.current?.click()}
+                >
+                  <Upload className="size-4" />
+                  {logoUploading
+                    ? "Uploading…"
+                    : company.logo_url
+                      ? "Change logo"
+                      : "Choose from device"}
+                </Button>
+                {company.logo_url ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={logoUploading}
+                    onClick={() => setCompany({ ...company, logo_url: "" })}
+                  >
+                    <Trash2 className="size-4" /> Remove
+                  </Button>
+                ) : null}
+                <p className="w-full text-xs text-muted-foreground">
+                  PNG, JPEG, or WebP · maximum 5 MB
+                </p>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -791,7 +875,7 @@ function SettingsPage() {
       <div className="mt-4">
         <Button
           onClick={() => save.mutate()}
-          disabled={save.isPending || settings.isLoading || settings.isError}
+          disabled={save.isPending || logoUploading || settings.isLoading || settings.isError}
         >
           {save.isPending ? "Saving…" : "Save all settings"}
         </Button>
