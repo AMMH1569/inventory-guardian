@@ -26,7 +26,7 @@ export function isCurrency(v: unknown): v is Currency {
 /* Units                                                               */
 /* ------------------------------------------------------------------ */
 
-export const UNITS = ["kg", "pcs", "box", "item", "unit"] as const;
+export const UNITS = ["kg", "pcs", "box", "bottle", "item", "unit"] as const;
 export type Unit = (typeof UNITS)[number];
 export const DEFAULT_UNIT: Unit = "pcs";
 

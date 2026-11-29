@@ -84,7 +84,25 @@ export function formatPaymentMethod(method: PaymentMethod) {
 }
 
 export function formatPaymentMethods(methods: PaymentMethod[]) {
-  return methods.map(formatPaymentMethod).join("\n\n");
+  const accountsByOwner = new Map<string, Map<string, string[]>>();
+  for (const method of methods) {
+    const accounts = accountsByOwner.get(method.accountName) ?? new Map<string, string[]>();
+    const labels = accounts.get(method.accountNumber) ?? [];
+    labels.push(method.label);
+    accounts.set(method.accountNumber, labels);
+    accountsByOwner.set(method.accountName, accounts);
+  }
+
+  return [...accountsByOwner]
+    .map(([accountName, accounts]) => {
+      const accountLines = [...accounts]
+        .sort(([accountNumberA], [accountNumberB]) =>
+          accountNumberA.localeCompare(accountNumberB, undefined, { numeric: true }),
+        )
+        .map(([accountNumber, labels]) => `${accountNumber} (${labels.join(" / ")})`);
+      return [accountName, ...accountLines].join("\n");
+    })
+    .join("\n\n");
 }
 
 export function mergePaymentMethods(methods: PaymentMethod[]) {
