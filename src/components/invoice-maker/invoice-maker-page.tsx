@@ -95,6 +95,7 @@ import {
   reverseInvoiceInventory,
   syncInvoiceInventory,
 } from "@/lib/invoice-maker/inventory-sync";
+import { getCurrentStaffCode } from "@/lib/staff-code";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -114,6 +115,7 @@ function createFreshInvoice(
   settings: InvoiceSettings,
   company = DEFAULT_COMPANY_SETTINGS,
   paymentMethods: PaymentMethod[] = DEFAULT_PAYMENT_METHODS,
+  staffCode = "",
 ): Invoice {
   return {
     invoiceNumber: formatInvoiceNumber(settings),
@@ -125,6 +127,7 @@ function createFreshInvoice(
     fromName: company.name,
     fromDetails: companyDetails(company),
     logoUrl: company.logo_url,
+    ...(staffCode ? { staffCode } : {}),
     toName: "",
     toDetails: "",
     items: [{ id: uid(), description: "", quantity: 1, unit: settings.defaultUnit, rate: 0 }],
@@ -183,6 +186,10 @@ export function InvoiceMakerPage() {
     queryKey: ["invoice-payment-methods"],
     queryFn: () => runListPaymentMethods({}),
   });
+  const staffCodeQuery = useQuery({
+    queryKey: ["current-staff-code"],
+    queryFn: getCurrentStaffCode,
+  });
   const paymentMethods = useMemo(
     () => mergePaymentMethods(paymentMethodsQuery.data ?? []),
     [paymentMethodsQuery.data],
@@ -200,27 +207,34 @@ export function InvoiceMakerPage() {
       !loaded ||
       !sharedSettingsQuery.isSuccess ||
       !paymentMethodsQuery.isSuccess ||
+      !staffCodeQuery.isSuccess ||
       applied.current
     )
       return;
     applied.current = true;
-    setInvoice((p) => ({
-      ...p,
-      invoiceNumber: formatInvoiceNumber(settings),
-      currency: settings.defaultCurrency,
-      taxRate: settings.defaultTaxRate,
-      paymentStatus: settings.defaultPaymentStatus,
-      fromName: company.name,
-      fromDetails: companyDetails(company),
-      logoUrl: company.logo_url,
-      notes: settings.defaultNotes,
-      paymentDetails: formatPaymentMethods(paymentMethods.filter((method) => method.active)),
-      items: p.items.map((i) => ({ ...i, unit: i.unit ?? settings.defaultUnit })),
-    }));
+    setInvoice((p) => {
+      const staffCode = p.staffCode || staffCodeQuery.data;
+      return {
+        ...p,
+        invoiceNumber: formatInvoiceNumber(settings),
+        currency: settings.defaultCurrency,
+        taxRate: settings.defaultTaxRate,
+        paymentStatus: settings.defaultPaymentStatus,
+        fromName: company.name,
+        fromDetails: companyDetails(company),
+        logoUrl: company.logo_url,
+        ...(staffCode ? { staffCode } : {}),
+        notes: settings.defaultNotes,
+        paymentDetails: formatPaymentMethods(paymentMethods.filter((method) => method.active)),
+        items: p.items.map((i) => ({ ...i, unit: i.unit ?? settings.defaultUnit })),
+      };
+    });
   }, [
     loaded,
     sharedSettingsQuery.isSuccess,
     paymentMethodsQuery.isSuccess,
+    staffCodeQuery.isSuccess,
+    staffCodeQuery.data,
     settings,
     company,
     paymentMethods,
@@ -231,6 +245,12 @@ export function InvoiceMakerPage() {
       toast.error(`Could not load shared settings: ${sharedSettingsQuery.error.message}`);
     }
   }, [sharedSettingsQuery.error]);
+
+  useEffect(() => {
+    if (staffCodeQuery.error) {
+      toast.error(staffCodeQuery.error.message);
+    }
+  }, [staffCodeQuery.error]);
 
   const set = <K extends keyof Invoice>(key: K, value: Invoice[K]) =>
     setInvoice((p) => ({ ...p, [key]: value }));
@@ -353,11 +373,29 @@ export function InvoiceMakerPage() {
     if (saving) return;
     setSaving(true);
     try {
+      let staffCode = editingHistoryId ? invoice.staffCode : undefined;
+      if (!staffCode) {
+        try {
+          staffCode = await getCurrentStaffCode() ?? undefined;
+        } catch (error) {
+          toast.error(
+            error instanceof Error ? error.message : "Could not load your staff code",
+          );
+          return;
+        }
+      }
+      if (!staffCode) {
+        toast.error("Ask an administrator to assign your staff code before saving this invoice.");
+        return;
+      }
+      const invoiceWithStaffCode =
+        invoice.staffCode === staffCode ? invoice : { ...invoice, staffCode };
+
       // Lock in a stable reference before the first attempt so retries reuse it.
-      const reference = ensureReference(invoice);
-      const withRef: Invoice = hasInventoryLines(invoice)
-        ? { ...invoice, inventoryReference: reference }
-        : invoice;
+      const reference = ensureReference(invoiceWithStaffCode);
+      const withRef: Invoice = hasInventoryLines(invoiceWithStaffCode)
+        ? { ...invoiceWithStaffCode, inventoryReference: reference }
+        : invoiceWithStaffCode;
       if (withRef !== invoice) setInvoice(withRef);
 
       const res = await syncInvoiceInventory(withRef, { isEdit: !!editingHistoryId });
@@ -374,7 +412,7 @@ export function InvoiceMakerPage() {
       if (editingHistoryId) {
         updateHistoryRecord(editingHistoryId, finalInvoice);
         setEditingHistoryId(null);
-        setInvoice(createFreshInvoice(settings, company, paymentMethods));
+        setInvoice(createFreshInvoice(settings, company, paymentMethods, staffCode));
       } else {
         const nextSettings = {
           ...settings,
@@ -383,14 +421,16 @@ export function InvoiceMakerPage() {
         saveToHistory(finalInvoice);
         try {
           await save(nextSettings);
-          setInvoice(createFreshInvoice(nextSettings, company, paymentMethods));
+          setInvoice(
+            createFreshInvoice(nextSettings, company, paymentMethods, staffCode),
+          );
         } catch (error) {
           toast.error(
             `Invoice saved, but the next invoice number could not be updated: ${
               error instanceof Error ? error.message : "Unknown error"
             }`,
           );
-          setInvoice(createFreshInvoice(settings, company, paymentMethods));
+          setInvoice(createFreshInvoice(settings, company, paymentMethods, staffCode));
           return;
         }
       }
@@ -431,6 +471,11 @@ export function InvoiceMakerPage() {
             ) : null}
           </div>
         </div>
+        {staffCodeQuery.isSuccess && !staffCodeQuery.data ? (
+          <p role="alert" className="mb-4 text-sm text-destructive">
+            Ask an administrator to assign your staff code before saving invoices.
+          </p>
+        ) : null}
 
         <div className="space-y-8">
           {/* General Info */}

@@ -118,6 +118,7 @@ function SettingsPage() {
     email: "",
     password: "",
     fullName: "",
+    staffCode: "",
     role: "staff" as "admin" | "staff",
   });
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
@@ -284,13 +285,14 @@ function SettingsPage() {
           email: accountForm.email,
           password: accountForm.password,
           fullName: accountForm.fullName || undefined,
+          staffCode: accountForm.staffCode,
           role: accountForm.role,
         },
       }),
     onSuccess: () => {
       toast.success("Account created");
       setAccountDialogOpen(false);
-      setAccountForm({ email: "", password: "", fullName: "", role: "staff" });
+      setAccountForm({ email: "", password: "", fullName: "", staffCode: "", role: "staff" });
       qc.invalidateQueries({ queryKey: ["accounts"] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -892,6 +894,7 @@ function SettingsPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
+              <TableHead>Staff Code</TableHead>
               <TableHead>Email</TableHead>
               <TableHead>Role</TableHead>
               <TableHead>Status</TableHead>
@@ -903,6 +906,7 @@ function SettingsPage() {
             {(accounts.data ?? []).map((a) => (
               <TableRow key={a.id}>
                 <TableCell className="font-medium">{a.full_name || "—"}</TableCell>
+                <TableCell className="font-mono">{a.staff_code || "Unassigned"}</TableCell>
                 <TableCell>{a.email}</TableCell>
                 <TableCell>
                   <Badge>{a.role}</Badge>
@@ -996,6 +1000,21 @@ function SettingsPage() {
               />
             </div>
             <div className="space-y-2">
+              <Label>Staff code</Label>
+              <Input
+                value={accountForm.staffCode}
+                onChange={(e) =>
+                  setAccountForm({ ...accountForm, staffCode: e.target.value.toUpperCase() })
+                }
+                placeholder="WW"
+                maxLength={12}
+                autoCapitalize="characters"
+              />
+              <p className="text-xs text-muted-foreground">
+                Unique company identifier (2–12 letters, numbers, hyphens, or underscores).
+              </p>
+            </div>
+            <div className="space-y-2">
               <Label>Email</Label>
               <Input
                 type="email"
@@ -1039,6 +1058,7 @@ function SettingsPage() {
               disabled={
                 createAccountMutation.isPending ||
                 !accountForm.email ||
+                !accountForm.staffCode.trim() ||
                 accountForm.password.length < 8
               }
             >

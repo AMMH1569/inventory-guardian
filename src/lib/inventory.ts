@@ -51,6 +51,7 @@ export type Movement = {
   note: string | null;
   movement_date: string;
   created_by: string | null;
+  created_by_code: string | null;
   created_at: string;
   deleted_at: string | null;
 };

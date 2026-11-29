@@ -37,6 +37,7 @@ import {
 import { CURRENCIES, CURRENCY_LABELS, formatDate, money, type Currency } from "@/lib/inventory";
 import { StockMovementEditDialog } from "@/components/stock-movement-edit-dialog";
 import { normalizeInventoryDefaults, useSharedSettings } from "@/lib/shared-settings";
+import { getCurrentStaffCode } from "@/lib/staff-code";
 
 export const Route = createFileRoute("/_authenticated/stock-in")({
   head: () => ({
@@ -77,6 +78,10 @@ const empty = {
 function StockInPage() {
   const qc = useQueryClient();
   const sharedSettings = useSharedSettings();
+  const staffCodeQuery = useQuery({
+    queryKey: ["current-staff-code"],
+    queryFn: getCurrentStaffCode,
+  });
   const defaults = normalizeInventoryDefaults(sharedSettings.data?.["inventory_defaults"]);
   const [form, setForm] = useState(() => ({
     ...empty,
@@ -126,6 +131,9 @@ function StockInPage() {
 
   const submit = useMutation({
     mutationFn: async () => {
+      if (!staffCodeQuery.data) {
+        throw new Error("Ask an administrator to assign your staff code before recording stock.");
+      }
       if (!sharedSettings.isSuccess) {
         throw new Error(
           sharedSettings.error instanceof Error
@@ -203,6 +211,11 @@ function StockInPage() {
           Could not load shared defaults: {sharedSettings.error.message}
         </p>
       ) : null}
+      {staffCodeQuery.isError ? (
+        <p role="alert" className="mb-4 text-sm text-destructive">
+          {staffCodeQuery.error.message}
+        </p>
+      ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,420px)_1fr]">
         <form
@@ -212,6 +225,17 @@ function StockInPage() {
             submit.mutate();
           }}
         >
+          <div className="rounded-md bg-muted px-3 py-2 text-sm">
+            Staff code:{" "}
+            <span className="font-mono font-semibold">
+              {staffCodeQuery.data || (staffCodeQuery.isLoading ? "Loading…" : "Not assigned")}
+            </span>
+          </div>
+          {staffCodeQuery.isSuccess && !staffCodeQuery.data ? (
+            <p className="text-sm text-destructive">
+              Ask an administrator to assign your unique staff code.
+            </p>
+          ) : null}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
               <Label>Products</Label>
@@ -491,7 +515,11 @@ function StockInPage() {
             </p>
           </div>
 
-          <Button type="submit" className="w-full" disabled={submit.isPending}>
+          <Button
+            type="submit"
+            className="w-full"
+            disabled={submit.isPending || !staffCodeQuery.data}
+          >
             <ArrowDownToLine className="size-4" />
             {submit.isPending ? "Saving…" : "Record Stock In"}
           </Button>
@@ -509,6 +537,7 @@ function StockInPage() {
                 <TableHead className="text-right">Carry fee</TableHead>
                 <TableHead className="text-right">Order fee</TableHead>
                 <TableHead>Supplier</TableHead>
+                <TableHead>Staff code</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -526,6 +555,7 @@ function StockInPage() {
                     {money(m.order_fee, m.order_fee_currency)}
                   </TableCell>
                   <TableCell className="text-muted-foreground">{m.supplier ?? "—"}</TableCell>
+                  <TableCell className="font-mono">{m.created_by_code ?? "—"}</TableCell>
                   <TableCell className="text-right">
                     <Button size="sm" variant="outline" onClick={() => setEditingMovementId(m.id)}>
                       <Pencil className="mr-1 size-4" /> Edit
@@ -535,7 +565,7 @@ function StockInPage() {
               ))}
               {(recent.data ?? []).length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
                     No incoming records yet.
                   </TableCell>
                 </TableRow>

@@ -313,7 +313,7 @@ function HistoryPage() {
                 <TableRow>
                   <TableHead>Date</TableHead>
                   <TableHead>Time</TableHead>
-                  <TableHead>Admin</TableHead>
+                  <TableHead>Staff Code</TableHead>
                   <TableHead>Action</TableHead>
                   <TableHead>Product</TableHead>
                   <TableHead className="text-right">Qty</TableHead>
@@ -333,8 +333,8 @@ function HistoryPage() {
                         minute: "2-digit",
                       })}
                     </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {(m.profiles as { email?: string } | null)?.email ?? "—"}
+                    <TableCell className="font-mono text-muted-foreground">
+                      {m.created_by_code ?? "—"}
                     </TableCell>
                     <TableCell>
                       <Badge variant={m.direction === "IN" ? "default" : "secondary"}>

@@ -37,11 +37,25 @@ async function requireAdmin(context: { supabase: any; userId: string }) {
   if (error || !data) throw new Error("Unauthorized: Administrator access required");
 }
 
+const staffCodeSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(12)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)
+  .transform((value) => value.toUpperCase());
+
 const accountInputSchema = z.object({
   email: z.string().trim().email().max(320),
   password: z.string().min(8).max(128),
   fullName: z.string().trim().max(120).optional(),
+  staffCode: staffCodeSchema,
   role: z.enum(["admin", "staff"]),
+});
+
+const staffCodeInputSchema = z.object({
+  userId: z.string().uuid(),
+  staffCode: staffCodeSchema,
 });
 
 const roleInputSchema = z.object({
@@ -62,9 +76,14 @@ const setupInputSchema = z.object({
         email: z.string().trim().email().max(320),
         password: z.string().min(8).max(128),
         fullName: z.string().trim().max(120).optional(),
+        staffCode: staffCodeSchema,
       }),
     )
-    .length(2),
+    .length(2)
+    .refine(
+      (accounts) => new Set(accounts.map((account) => account.staffCode)).size === accounts.length,
+      "Each initial Admin must have a unique staff code",
+    ),
 });
 
 async function collectSnapshot(admin: {
@@ -196,6 +215,18 @@ export const setupAdmins = createServerFn({ method: "POST" })
         if (trackingError) throw new Error(trackingError.message);
         if (!tracked) throw new Error("Could not record an initial Admin account for recovery");
 
+        const { error: staffCodeError } = await supabaseAdmin
+          .from("profiles")
+          .update({ staff_code: account.staffCode })
+          .eq("id", created.user.id)
+          .select("id")
+          .single();
+        if (staffCodeError) {
+          throw new Error(
+            `Could not assign a staff code to ${account.email}: ${staffCodeError.message}`,
+          );
+        }
+
         const { error: roleError } = await supabaseAdmin.from("user_roles").insert({
           user_id: created.user.id,
           role: "admin",
@@ -224,6 +255,19 @@ export const createAccount = createServerFn({ method: "POST" })
     if (createError) throw new Error(`Could not create account: ${createError.message}`);
     if (!created.user) throw new Error("Supabase did not return the created user");
 
+    const { error: codeError } = await supabaseAdmin
+      .from("profiles")
+      .update({ staff_code: data.staffCode })
+      .eq("id", created.user.id)
+      .select("id")
+      .single();
+    if (codeError) {
+      const { error: cleanupError } = await supabaseAdmin.auth.admin.deleteUser(created.user.id);
+      throw new Error(
+        `Could not assign the staff code: ${codeError.message}.${cleanupError ? ` Account cleanup failed: ${cleanupError.message}` : " The new account was rolled back."}`,
+      );
+    }
+
     const { error: roleError } = await supabaseAdmin.from("user_roles").insert({
       user_id: created.user.id,
       role: data.role,
@@ -250,6 +294,23 @@ export const createAccount = createServerFn({ method: "POST" })
     return { id: created.user.id, email: created.user.email, role: data.role };
   });
 
+export const updateAccountStaffCode = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => staffCodeInputSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: updated, error } = await supabaseAdmin
+      .from("profiles")
+      .update({ staff_code: data.staffCode })
+      .eq("id", data.userId)
+      .select("staff_code")
+      .maybeSingle();
+    if (error) throw new Error(`Could not update staff code: ${error.message}`);
+    if (!updated) throw new Error("Account profile not found");
+    return { staffCode: updated.staff_code };
+  });
+
 export const listAccounts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -258,7 +319,7 @@ export const listAccounts = createServerFn({ method: "GET" })
     const [profilesResult, rolesResult] = await Promise.all([
       supabaseAdmin
         .from("profiles")
-        .select("id, email, full_name, account_status, created_at")
+        .select("id, email, full_name, staff_code, account_status, created_at")
         .order("created_at", { ascending: true }),
       supabaseAdmin.from("user_roles").select("user_id, role"),
     ]);

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Mail } from "lucide-react";
+import { Mail, Save } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -38,6 +38,7 @@ import {
   createAccount,
   listAccounts,
   updateAccountRole,
+  updateAccountStaffCode,
   updateAccountStatus,
 } from "@/lib/inventory.functions";
 import { sendPasswordResetEmail } from "@/lib/password-reset";
@@ -59,13 +60,16 @@ function StaffManagementPage() {
   const qc = useQueryClient();
   const runCreateAccount = useServerFn(createAccount);
   const runUpdateRole = useServerFn(updateAccountRole);
+  const runUpdateStaffCode = useServerFn(updateAccountStaffCode);
   const runUpdateStatus = useServerFn(updateAccountStatus);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [accountDialogOpen, setAccountDialogOpen] = useState(false);
+  const [staffCodeDrafts, setStaffCodeDrafts] = useState<Record<string, string>>({});
   const [accountForm, setAccountForm] = useState({
     email: "",
     password: "",
     fullName: "",
+    staffCode: "",
     role: "staff" as "admin" | "staff",
   });
 
@@ -85,13 +89,14 @@ function StaffManagementPage() {
           email: accountForm.email,
           password: accountForm.password,
           fullName: accountForm.fullName || undefined,
+          staffCode: accountForm.staffCode,
           role: accountForm.role,
         },
       }),
     onSuccess: () => {
       toast.success("Account created");
       setAccountDialogOpen(false);
-      setAccountForm({ email: "", password: "", fullName: "", role: "staff" });
+      setAccountForm({ email: "", password: "", fullName: "", staffCode: "", role: "staff" });
       qc.invalidateQueries({ queryKey: ["accounts"] });
     },
     onError: (error: Error) => toast.error(error.message),
@@ -103,6 +108,22 @@ function StaffManagementPage() {
     onSuccess: () => {
       toast.success("Role updated");
       qc.invalidateQueries({ queryKey: ["accounts"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  const staffCodeMutation = useMutation({
+    mutationFn: (input: { userId: string; staffCode: string }) =>
+      runUpdateStaffCode({ data: input }),
+    onSuccess: (_, input) => {
+      toast.success("Staff code updated");
+      setStaffCodeDrafts((current) => {
+        const next = { ...current };
+        delete next[input.userId];
+        return next;
+      });
+      qc.invalidateQueries({ queryKey: ["accounts"] });
+      qc.invalidateQueries({ queryKey: ["current-staff-code"] });
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -145,6 +166,23 @@ function StaffManagementPage() {
                 }
                 autoComplete="name"
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="account-staff-code">Staff code</Label>
+              <Input
+                id="account-staff-code"
+                value={accountForm.staffCode}
+                onChange={(event) =>
+                  setAccountForm({ ...accountForm, staffCode: event.target.value.toUpperCase() })
+                }
+                placeholder="WW"
+                maxLength={12}
+                autoCapitalize="characters"
+                required
+              />
+              <p className="text-xs text-muted-foreground">
+                Unique company identifier (2–12 letters, numbers, hyphens, or underscores).
+              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="account-email">Email</Label>
@@ -201,6 +239,7 @@ function StaffManagementPage() {
               disabled={
                 createAccountMutation.isPending ||
                 !accountForm.email ||
+                !accountForm.staffCode.trim() ||
                 accountForm.password.length < 8
               }
             >
@@ -215,6 +254,7 @@ function StaffManagementPage() {
             <TableRow>
               <TableHead>Email</TableHead>
               <TableHead>Full Name</TableHead>
+              <TableHead>Staff Code</TableHead>
               <TableHead>Role</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Join Date</TableHead>
@@ -234,6 +274,43 @@ function StaffManagementPage() {
                 <TableRow key={account.id}>
                   <TableCell>{account.email}</TableCell>
                   <TableCell className="font-medium">{account.full_name || "—"}</TableCell>
+                  <TableCell>
+                    <div className="flex min-w-40 items-center gap-2">
+                      <Input
+                        aria-label={`Staff code for ${account.full_name || account.email}`}
+                        className="h-8 w-24 font-mono uppercase"
+                        value={staffCodeDrafts[account.id] ?? account.staff_code ?? ""}
+                        onChange={(event) =>
+                          setStaffCodeDrafts((current) => ({
+                            ...current,
+                            [account.id]: event.target.value.toUpperCase(),
+                          }))
+                        }
+                        maxLength={12}
+                      />
+                      <Button
+                        size="icon"
+                        variant="outline"
+                        className="size-8 shrink-0"
+                        aria-label={`Save staff code for ${account.full_name || account.email}`}
+                        title="Save staff code"
+                        disabled={
+                          staffCodeMutation.isPending ||
+                          !(staffCodeDrafts[account.id] ?? account.staff_code ?? "").trim() ||
+                          (staffCodeDrafts[account.id] ?? account.staff_code ?? "") ===
+                            (account.staff_code ?? "")
+                        }
+                        onClick={() =>
+                          staffCodeMutation.mutate({
+                            userId: account.id,
+                            staffCode: staffCodeDrafts[account.id] ?? account.staff_code ?? "",
+                          })
+                        }
+                      >
+                        <Save className="size-4" />
+                      </Button>
+                    </div>
+                  </TableCell>
                   <TableCell>
                     <Badge variant={account.role === "admin" ? "default" : "secondary"}>
                       {account.role === "admin" ? "Admin" : "Staff"}

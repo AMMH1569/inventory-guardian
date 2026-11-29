@@ -246,6 +246,11 @@ Users can change their own password after confirming the current password. Admin
 send a secure password-reset email to another account. Configure the `/auth` redirect URL in
 Supabase Auth and ensure Supabase email delivery is enabled for password recovery.
 
+Each account must have a unique 2-12 character staff code. Admins assign codes in Staff
+Management; the code appears on invoices and is snapshotted on new Stock In/Out records. Existing
+accounts need codes assigned after applying `supabase/migrations/20261129220000_staff_account_codes.sql`.
+Older stock movements remain without a code.
+
 ==================================================
 
 INCOMING INVENTORY (IN)

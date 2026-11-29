@@ -63,6 +63,7 @@ export type Invoice = {
   fromName: string;
   fromDetails: string;
   logoUrl?: string;
+  staffCode?: string;
   toName: string;
   toDetails: string;
   items: LineItem[];

@@ -291,6 +291,7 @@ export type Database = {
           email: string;
           full_name: string;
           id: string;
+          staff_code: string | null;
           updated_at: string;
         };
         Insert: {
@@ -299,6 +300,7 @@ export type Database = {
           email: string;
           full_name?: string;
           id: string;
+          staff_code?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -307,6 +309,7 @@ export type Database = {
           email?: string;
           full_name?: string;
           id?: string;
+          staff_code?: string | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -397,6 +400,7 @@ export type Database = {
           customer_name: string | null;
           created_at: string;
           created_by: string | null;
+          created_by_code: string | null;
           currency: string;
           deleted_at: string | null;
           deleted_by: string | null;
@@ -425,6 +429,7 @@ export type Database = {
           customer_name?: string | null;
           created_at?: string;
           created_by?: string | null;
+          created_by_code?: string | null;
           currency?: string;
           deleted_at?: string | null;
           deleted_by?: string | null;
@@ -453,6 +458,7 @@ export type Database = {
           customer_name?: string | null;
           created_at?: string;
           created_by?: string | null;
+          created_by_code?: string | null;
           currency?: string;
           deleted_at?: string | null;
           deleted_by?: string | null;

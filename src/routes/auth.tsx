@@ -52,9 +52,11 @@ function AuthPage() {
     email1: "",
     password1: "",
     name1: "Admin One",
+    staffCode1: "",
     email2: "",
     password2: "",
     name2: "Admin Two",
+    staffCode2: "",
   });
 
   const admins = useQuery({
@@ -165,11 +167,13 @@ function AuthPage() {
               email: setupState.email1,
               password: setupState.password1,
               fullName: setupState.name1,
+              staffCode: setupState.staffCode1,
             },
             {
               email: setupState.email2,
               password: setupState.password2,
               fullName: setupState.name2,
+              staffCode: setupState.staffCode2,
             },
           ],
         },
@@ -284,6 +288,27 @@ function AuthPage() {
                           }))
                         }
                       />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor={`setupStaffCode${n}`}>Unique staff code</Label>
+                      <Input
+                        id={`setupStaffCode${n}`}
+                        required
+                        minLength={2}
+                        maxLength={12}
+                        autoCapitalize="characters"
+                        value={n === 1 ? setupState.staffCode1 : setupState.staffCode2}
+                        onChange={(e) =>
+                          setSetupState((s) => ({
+                            ...s,
+                            [n === 1 ? "staffCode1" : "staffCode2"]:
+                              e.target.value.toUpperCase(),
+                          }))
+                        }
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Use a unique 2-12 character company-only code, such as WW.
+                      </p>
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor={`setupEmail${n}`}>Email</Label>
