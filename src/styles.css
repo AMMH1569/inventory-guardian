@@ -193,18 +193,47 @@
     display: none !important;
   }
 
+  body:has(#invoice-print-root),
+  body:has(#invoice-print-root) *:has(#invoice-print-root) {
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  body:has(#invoice-print-root) * {
+    visibility: hidden !important;
+  }
+
+  body:has(#invoice-print-root) #invoice-print-root,
+  body:has(#invoice-print-root) #invoice-print-root * {
+    visibility: visible !important;
+  }
+
   .invoice-print-root {
-    position: static !important;
+    position: absolute !important;
+    top: 0 !important;
     left: 0 !important;
-    width: 100% !important;
+    right: 0 !important;
+    bottom: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+  }
+
+  #invoice-print-root {
+    display: block !important;
   }
 
   .invoice-print-root > * {
     width: 100% !important;
+    max-width: none !important;
+    box-sizing: border-box !important;
     min-height: 0 !important;
     height: auto !important;
     box-shadow: none !important;
-    padding: 0 !important;
+    padding: 12mm !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }

@@ -914,11 +914,11 @@ export function InvoiceMakerPage() {
             </DialogContent>
           </Dialog>
 
-          <div className="flex gap-3">
+          <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
             <Button
               onClick={downloadPdf}
               disabled={busy}
-              className="h-11 flex-1 text-base font-semibold shadow-lg shadow-primary/10"
+              className="h-11 w-full min-w-0 justify-center whitespace-nowrap px-2 text-sm font-semibold shadow-lg shadow-primary/10"
             >
               <Download className="mr-2 h-4 w-4" /> {busy ? "Preparing…" : "Download PDF"}
             </Button>
@@ -926,13 +926,13 @@ export function InvoiceMakerPage() {
               variant="outline"
               onClick={downloadImage}
               disabled={busy}
-              className="h-11 flex-1 text-base font-semibold"
+              className="h-11 w-full min-w-0 justify-center whitespace-nowrap px-2 text-sm font-semibold"
             >
               <Download className="mr-2 h-4 w-4" /> Save as Image
             </Button>
             <Button
               variant="outline"
-              className="h-11"
+              className="h-11 w-full min-w-0 justify-center whitespace-nowrap px-2 text-sm font-semibold"
               disabled={saving}
               onClick={handleSave}
               title="Save to history"
@@ -940,7 +940,14 @@ export function InvoiceMakerPage() {
               <Save className="mr-2 h-4 w-4" /> {saving ? "Saving…" : "Save"}
             </Button>
 
-            <Button variant="outline" className="h-11" onClick={printInvoice} disabled={busy}>
+            <Button
+              variant="outline"
+              className="h-11 w-full min-w-0 justify-center"
+              onClick={printInvoice}
+              disabled={busy}
+              aria-label="Print invoice"
+              title="Print invoice"
+            >
               <Printer className="h-4 w-4" />
             </Button>
           </div>
