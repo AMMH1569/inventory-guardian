@@ -223,6 +223,7 @@
   }
 
   #invoice-print-root {
+    page: invoice;
     display: block !important;
   }
 
@@ -241,6 +242,11 @@
   @page {
     size: A4;
     margin: 12mm;
+  }
+
+  @page invoice {
+    size: A4;
+    margin: 0;
   }
 
   html,
