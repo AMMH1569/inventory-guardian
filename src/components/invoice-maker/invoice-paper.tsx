@@ -55,7 +55,9 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
   return (
     <div
       ref={ref}
-      className="relative flex flex-col bg-white p-16 text-slate-900"
+      className={`invoice-paper relative flex flex-col bg-white p-16 text-slate-900 ${
+        invoice.items.length >= 10 ? "invoice-paper-compact" : ""
+      }`}
       style={{
         width: PAPER_W,
         minHeight: PAPER_H,
@@ -64,7 +66,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       }}
     >
       {/* Header */}
-      <div className="mb-12 flex items-start justify-between gap-8">
+      <div className="invoice-paper-header mb-12 flex items-start justify-between gap-8">
         <div className="flex min-w-0 gap-5">
           {invoice.logoUrl ? (
             <img
@@ -117,7 +119,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       </div>
 
       {/* Metadata grid */}
-      <div className="mb-12 grid grid-cols-3 gap-8 border-y border-slate-200 py-8">
+      <div className="invoice-paper-metadata mb-12 grid grid-cols-3 gap-8 border-y border-slate-200 py-8">
         <div className="col-span-2 min-w-0">
           <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
             Bill To
@@ -150,7 +152,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           </thead>
           <tbody className="divide-y divide-slate-200">
             {invoice.items.map((it) => (
-              <tr key={it.id} className="break-inside-avoid">
+              <tr key={it.id} className="invoice-paper-row break-inside-avoid">
                 <td className="py-4 pr-4 align-top">
                   <p className="whitespace-pre-line break-words font-medium leading-relaxed">
                     {it.description || "—"}
@@ -172,7 +174,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       </div>
 
       {/* Totals */}
-      <div className="mt-10 flex items-start justify-between gap-8">
+      <div className="invoice-paper-totals mt-10 flex items-start justify-between gap-8">
         <div>
           {showKg && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
@@ -208,18 +210,18 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
 
       {/* Footer */}
       {(invoice.paymentDetails || invoice.notes) && (
-        <div className="mt-12 grid grid-cols-2 gap-12 border-t border-slate-200 pt-8">
+        <div className="invoice-paper-footer mt-12 grid grid-cols-2 gap-12 border-t border-slate-200 pt-8">
           {invoice.paymentDetails && (
             <div className={`min-w-0 ${hasMultiplePaymentBlocks ? "col-span-2" : ""}`}>
               <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
                 Payment Instructions
               </p>
               {hasMultiplePaymentBlocks ? (
-                <div className="grid grid-cols-2 gap-x-8 gap-y-4">
+                <div className="invoice-payment-methods grid grid-cols-2 gap-x-8 gap-y-4">
                   {paymentBlocks.map((block, index) => (
                     <p
                       key={index}
-                      className="min-w-0 whitespace-pre-line break-words text-sm leading-relaxed text-slate-500"
+                      className="invoice-payment-block min-w-0 whitespace-pre-line break-words text-sm leading-relaxed text-slate-500"
                     >
                       {block}
                     </p>
