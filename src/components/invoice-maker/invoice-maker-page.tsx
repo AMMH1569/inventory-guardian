@@ -471,17 +471,6 @@ export function InvoiceMakerPage() {
             ) : null}
           </div>
         </div>
-        <div className="mb-4 rounded-md bg-muted px-3 py-2 text-sm">
-          Staff code:{" "}
-          <span className="font-mono font-semibold">
-            {staffCodeQuery.data ||
-              (staffCodeQuery.isLoading
-                ? "Loading…"
-                : staffCodeQuery.isError
-                  ? "Unavailable"
-                  : "Not assigned")}
-          </span>
-        </div>
         {staffCodeQuery.isSuccess && !staffCodeQuery.data ? (
           <p role="alert" className="mb-4 text-sm text-destructive">
             Ask an administrator to assign your staff code before saving invoices.
