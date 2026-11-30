@@ -575,7 +575,7 @@ function StockOutPage() {
                 <TableHead className="text-right">Qty</TableHead>
                 <TableHead className="text-right">Price</TableHead>
                 <TableHead>Payment</TableHead>
-                <TableHead>Staff code</TableHead>
+                <TableHead>Made by</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>

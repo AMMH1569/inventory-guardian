@@ -145,6 +145,7 @@ function HistoryPage() {
       date: m.movement_date,
       time: new Date(m.created_at).toLocaleTimeString(),
       admin: (m.profiles as { email?: string } | null)?.email ?? "",
+      made_by: m.created_by_code ?? "",
       action: m.direction === "IN" ? "Stock In" : "Stock Out",
       product: m.products?.name ?? "",
       sku: m.products?.sku ?? "",
@@ -174,7 +175,7 @@ function HistoryPage() {
     <>
       <PageHeader
         title="History"
-        description="Every inventory event, with the admin who recorded it."
+        description="Every inventory event, with the staff code of the person who recorded it."
         actions={
           <>
             <Button
@@ -313,7 +314,7 @@ function HistoryPage() {
                 <TableRow>
                   <TableHead>Date</TableHead>
                   <TableHead>Time</TableHead>
-                  <TableHead>Staff Code</TableHead>
+                  <TableHead>Made by</TableHead>
                   <TableHead>Action</TableHead>
                   <TableHead>Product</TableHead>
                   <TableHead className="text-right">Qty</TableHead>

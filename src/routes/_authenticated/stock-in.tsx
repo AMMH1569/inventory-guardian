@@ -537,7 +537,7 @@ function StockInPage() {
                 <TableHead className="text-right">Carry fee</TableHead>
                 <TableHead className="text-right">Order fee</TableHead>
                 <TableHead>Supplier</TableHead>
-                <TableHead>Staff code</TableHead>
+                <TableHead>Made by</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>

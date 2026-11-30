@@ -117,7 +117,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           </span>
           {invoice.staffCode ? (
             <p className="mt-2 text-xs text-slate-500">
-              Staff code: <span className="font-semibold text-slate-700">{invoice.staffCode}</span>
+              Made by: <span className="font-semibold text-slate-700">{invoice.staffCode}</span>
             </p>
           ) : null}
         </div>

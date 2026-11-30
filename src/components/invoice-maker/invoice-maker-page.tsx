@@ -1444,6 +1444,12 @@ function HistoryPanel({
                     {r.invoice.toName || "—"} · {formatDate(r.invoice.date)} ·{" "}
                     {formatMoney(t.total, r.invoice.currency)}
                   </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Made by:{" "}
+                    <span className="font-mono font-medium text-card-foreground">
+                      {r.invoice.staffCode || "—"}
+                    </span>
+                  </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
                   <Button variant="outline" size="sm" onClick={() => onView(r)}>
