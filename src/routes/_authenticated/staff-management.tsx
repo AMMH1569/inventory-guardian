@@ -3,12 +3,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Mail, Save } from "lucide-react";
+import { Mail, Pencil, Save, Trash2 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -36,7 +46,9 @@ import {
 import { formatDate } from "@/lib/inventory";
 import {
   createAccount,
+  deleteAccount,
   listAccounts,
+  updateAccountDetails,
   updateAccountRole,
   updateAccountStaffCode,
   updateAccountStatus,
@@ -59,11 +71,23 @@ export const Route = createFileRoute("/_authenticated/staff-management")({
 function StaffManagementPage() {
   const qc = useQueryClient();
   const runCreateAccount = useServerFn(createAccount);
+  const runUpdateAccountDetails = useServerFn(updateAccountDetails);
+  const runDeleteAccount = useServerFn(deleteAccount);
   const runUpdateRole = useServerFn(updateAccountRole);
   const runUpdateStaffCode = useServerFn(updateAccountStaffCode);
   const runUpdateStatus = useServerFn(updateAccountStatus);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [accountDialogOpen, setAccountDialogOpen] = useState(false);
+  const [editAccount, setEditAccount] = useState<{
+    id: string;
+    email: string;
+    fullName: string;
+  } | null>(null);
+  const [editPassword, setEditPassword] = useState("");
+  const [accountToDelete, setAccountToDelete] = useState<{
+    id: string;
+    email: string;
+  } | null>(null);
   const [staffCodeDrafts, setStaffCodeDrafts] = useState<Record<string, string>>({});
   const [accountForm, setAccountForm] = useState({
     email: "",
@@ -133,6 +157,33 @@ function StaffManagementPage() {
       runUpdateStatus({ data: input }),
     onSuccess: (_, input) => {
       toast.success(input.status === "disabled" ? "Account suspended" : "Account activated");
+      qc.invalidateQueries({ queryKey: ["accounts"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  const detailsMutation = useMutation({
+    mutationFn: (input: {
+      userId: string;
+      email: string;
+      password: string;
+      fullName: string;
+    }) => runUpdateAccountDetails({ data: input }),
+    onSuccess: () => {
+      toast.success("Account details updated");
+      setEditAccount(null);
+      setEditPassword("");
+      qc.invalidateQueries({ queryKey: ["accounts"] });
+      qc.invalidateQueries({ queryKey: ["current-staff-code"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (userId: string) => runDeleteAccount({ data: { userId } }),
+    onSuccess: () => {
+      toast.success("Account deleted");
+      setAccountToDelete(null);
       qc.invalidateQueries({ queryKey: ["accounts"] });
     },
     onError: (error: Error) => toast.error(error.message),
@@ -248,6 +299,122 @@ function StaffManagementPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <Dialog
+        open={editAccount !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditAccount(null);
+            setEditPassword("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit account</DialogTitle>
+          </DialogHeader>
+          {editAccount ? (
+            <div className="grid gap-4 py-2">
+              <div className="space-y-2">
+                <Label htmlFor="edit-account-name">Full name</Label>
+                <Input
+                  id="edit-account-name"
+                  value={editAccount.fullName}
+                  onChange={(event) =>
+                    setEditAccount({ ...editAccount, fullName: event.target.value })
+                  }
+                  autoComplete="name"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-account-email">Email</Label>
+                <Input
+                  id="edit-account-email"
+                  type="email"
+                  required
+                  value={editAccount.email}
+                  onChange={(event) =>
+                    setEditAccount({ ...editAccount, email: event.target.value })
+                  }
+                  autoComplete="username"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-account-password">New password</Label>
+                <Input
+                  id="edit-account-password"
+                  type="password"
+                  minLength={8}
+                  value={editPassword}
+                  onChange={(event) => setEditPassword(event.target.value)}
+                  placeholder="Leave blank to keep the current password"
+                  autoComplete="new-password"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Enter at least 8 characters only if you want to change the password.
+                </p>
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setEditAccount(null);
+                setEditPassword("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={
+                detailsMutation.isPending ||
+                !editAccount?.email ||
+                (editPassword !== "" && editPassword.length < 8)
+              }
+              onClick={() => {
+                if (!editAccount) return;
+                detailsMutation.mutate({
+                  userId: editAccount.id,
+                  email: editAccount.email,
+                  password: editPassword,
+                  fullName: editAccount.fullName,
+                });
+              }}
+            >
+              {detailsMutation.isPending ? "Saving…" : "Save changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog
+        open={accountToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setAccountToDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete account?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes {accountToDelete?.email ?? "this account"} and removes its
+              login access. Stock records and other history are preserved with their recorded staff
+              codes.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (accountToDelete) deleteMutation.mutate(accountToDelete.id);
+              }}
+            >
+              {deleteMutation.isPending ? "Deleting…" : "Delete account"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <div className="panel overflow-x-auto">
         <Table>
           <TableHeader>
@@ -325,10 +492,21 @@ function StaffManagementPage() {
                     {formatDate(account.created_at)}
                   </TableCell>
                   <TableCell className="text-right">
-                    {isCurrentUser ? (
-                      <span className="text-xs text-muted-foreground">Current account</span>
-                    ) : (
-                      <div className="flex justify-end gap-2">
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setEditAccount({
+                            id: account.id,
+                            email: account.email,
+                            fullName: account.full_name || "",
+                          })
+                        }
+                      >
+                        <Pencil className="size-4" /> Edit
+                      </Button>
+                      {!isCurrentUser ? (
                         <Button
                           size="sm"
                           variant="outline"
@@ -349,6 +527,8 @@ function StaffManagementPage() {
                         >
                           <Mail className="size-4" /> Reset password
                         </Button>
+                      ) : null}
+                      {!isCurrentUser ? (
                         <Select
                           value={account.role}
                           disabled={soleActiveAdmin}
@@ -364,6 +544,8 @@ function StaffManagementPage() {
                             <SelectItem value="staff">Staff</SelectItem>
                           </SelectContent>
                         </Select>
+                      ) : null}
+                      {!isCurrentUser ? (
                         <Button
                           size="sm"
                           variant="outline"
@@ -377,8 +559,29 @@ function StaffManagementPage() {
                         >
                           {suspended ? "Activate" : "Suspend"}
                         </Button>
-                      </div>
-                    )}
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-destructive hover:text-destructive"
+                        disabled={isCurrentUser || soleActiveAdmin || deleteMutation.isPending}
+                        title={
+                          isCurrentUser
+                            ? "You cannot delete your current account"
+                            : soleActiveAdmin
+                              ? "Cannot delete the sole active Admin"
+                              : "Delete account"
+                        }
+                        onClick={() =>
+                          setAccountToDelete({
+                            id: account.id,
+                            email: account.email,
+                          })
+                        }
+                      >
+                        <Trash2 className="size-4" /> Delete
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               );

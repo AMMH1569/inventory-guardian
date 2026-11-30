@@ -68,6 +68,22 @@ const statusInputSchema = z.object({
   status: z.enum(["active", "disabled"]),
 });
 
+const accountDetailsInputSchema = z.object({
+  userId: z.string().uuid(),
+  email: z.string().trim().email().max(320),
+  password: z
+    .string()
+    .max(128)
+    .refine((password) => password === "" || password.length >= 8, {
+      message: "Password must be at least 8 characters",
+    }),
+  fullName: z.string().trim().max(120),
+});
+
+const deleteAccountInputSchema = z.object({
+  userId: z.string().uuid(),
+});
+
 const setupInputSchema = z.object({
   bootstrapSecret: z.string().min(1),
   accounts: z
@@ -309,6 +325,121 @@ export const updateAccountStaffCode = createServerFn({ method: "POST" })
     if (error) throw new Error(`Could not update staff code: ${error.message}`);
     if (!updated) throw new Error("Account profile not found");
     return { staffCode: updated.staff_code };
+  });
+
+export const updateAccountDetails = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => accountDetailsInputSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const authUpdate: {
+      email: string;
+      password?: string;
+      email_confirm: true;
+      user_metadata: { full_name: string };
+    } = {
+      email: data.email,
+      email_confirm: true,
+      user_metadata: { full_name: data.fullName },
+    };
+    if (data.password) authUpdate.password = data.password;
+
+    const { error: authError } = await supabaseAdmin.auth.admin.updateUserById(
+      data.userId,
+      authUpdate,
+    );
+    if (authError) throw new Error(`Could not update account login: ${authError.message}`);
+
+    const { error: profileError } = await supabaseAdmin
+      .from("profiles")
+      .update({ email: data.email, full_name: data.fullName })
+      .eq("id", data.userId);
+    if (profileError) throw new Error(`Could not update account profile: ${profileError.message}`);
+
+    return { ok: true, email: data.email, fullName: data.fullName };
+  });
+
+export const deleteAccount = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => deleteAccountInputSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    if (data.userId === context.userId) {
+      throw new Error("You cannot delete your own account");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const [{ data: targetRole }, { data: activeProfiles }, { data: adminRoles }] =
+      await Promise.all([
+        supabaseAdmin
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", data.userId)
+          .eq("role", "admin")
+          .maybeSingle(),
+        supabaseAdmin
+          .from("profiles")
+          .select("id")
+          .eq("account_status", "active"),
+        supabaseAdmin
+          .from("user_roles")
+          .select("user_id")
+          .eq("role", "admin"),
+      ]);
+
+    if (targetRole) {
+      const activeIds = new Set((activeProfiles ?? []).map((row) => row.id));
+      const activeAdminCount = (adminRoles ?? []).filter((row) =>
+        activeIds.has(row.user_id),
+      ).length;
+      if (activeAdminCount <= 1) {
+        throw new Error("Cannot delete the sole active Admin account");
+      }
+    }
+
+    await supabaseAdmin
+      .from("categories")
+      .update({ created_by: null })
+      .eq("created_by", data.userId);
+    await supabaseAdmin
+      .from("brands")
+      .update({ created_by: null })
+      .eq("created_by", data.userId);
+    await supabaseAdmin
+      .from("shops")
+      .update({ created_by: null })
+      .eq("created_by", data.userId);
+    await supabaseAdmin
+      .from("products")
+      .update({ created_by: null })
+      .eq("created_by", data.userId);
+    await supabaseAdmin
+      .from("stock_movements")
+      .update({ created_by: null, deleted_by: null })
+      .or(`created_by.eq.${data.userId},deleted_by.eq.${data.userId}`);
+    await supabaseAdmin
+      .from("audit_logs")
+      .update({ actor_id: null })
+      .eq("actor_id", data.userId);
+    await supabaseAdmin
+      .from("backups")
+      .update({ created_by: null })
+      .eq("created_by", data.userId);
+    await supabaseAdmin
+      .from("restore_events")
+      .update({ performed_by: null })
+      .eq("performed_by", data.userId);
+    await supabaseAdmin
+      .from("system_settings")
+      .update({ updated_by: null })
+      .eq("updated_by", data.userId);
+
+    const { error } = await supabaseAdmin.auth.admin.deleteUser(data.userId);
+    if (error) throw new Error(`Could not delete account: ${error.message}`);
+    return { ok: true };
   });
 
 export const listAccounts = createServerFn({ method: "GET" })
