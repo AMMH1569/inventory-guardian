@@ -166,7 +166,7 @@ function StockInPage() {
         _supplier: form.supplier || null,
         _note: form.note || null,
         _movement_date: form.movement_date,
-      });
+      } as never);
       if (error) throw error;
     },
     onSuccess: () => {
