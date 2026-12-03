@@ -565,13 +565,28 @@ function SettingsPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label>Next invoice number</Label>
+              <Label>Next cargo invoice number</Label>
               <Input
                 type="number"
                 min={1}
-                value={invoice.nextInvoiceNumber}
+                value={invoice.nextCargoInvoiceNumber}
                 onChange={(e) =>
-                  setInvoice({ ...invoice, nextInvoiceNumber: Number(e.target.value) })
+                  setInvoice({ ...invoice, nextCargoInvoiceNumber: Number(e.target.value) })
+                }
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Next liquor invoice number</Label>
+              <Input
+                type="number"
+                min={1}
+                value={invoice.nextLiquorInvoiceNumber}
+                onChange={(e) =>
+                  setInvoice({
+                    ...invoice,
+                    nextInvoiceNumber: Number(e.target.value),
+                    nextLiquorInvoiceNumber: Number(e.target.value),
+                  })
                 }
               />
             </div>

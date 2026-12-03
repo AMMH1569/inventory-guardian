@@ -123,7 +123,7 @@ function createFreshInvoice(
 ): Invoice {
   return {
     businessType,
-    invoiceNumber: formatInvoiceNumber(settings),
+    invoiceNumber: formatInvoiceNumber(settings, businessType),
     date: today(),
     currency: settings.defaultCurrency,
     paymentStatus: settings.defaultPaymentStatus,
@@ -157,7 +157,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     save: saveToHistory,
     update: updateHistoryRecord,
     remove: removeFromHistory,
-  } = useInvoiceHistory();
+  } = useInvoiceHistory(businessType);
   const runListPaymentMethods = useServerFn(listInvoicePaymentMethods);
   const runAddPaymentMethod = useServerFn(addInvoicePaymentMethod);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -239,7 +239,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       return {
         ...p,
         businessType: p.businessType ?? businessType,
-        invoiceNumber: formatInvoiceNumber(settings),
+        invoiceNumber: formatInvoiceNumber(settings, businessType),
         currency: settings.defaultCurrency,
         taxRate: settings.defaultTaxRate,
         paymentStatus: settings.defaultPaymentStatus,
@@ -449,10 +449,17 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         setEditingHistoryId(null);
         setInvoice(createFreshInvoice(settings, company, paymentMethods, staffCode, businessType));
       } else {
-        const nextSettings = {
-          ...settings,
-          nextInvoiceNumber: settings.nextInvoiceNumber + 1,
-        };
+        const nextSettings: InvoiceSettings =
+          businessType === "cargo"
+            ? {
+                ...settings,
+                nextCargoInvoiceNumber: settings.nextCargoInvoiceNumber + 1,
+              }
+            : {
+                ...settings,
+                nextInvoiceNumber: settings.nextLiquorInvoiceNumber + 1,
+                nextLiquorInvoiceNumber: settings.nextLiquorInvoiceNumber + 1,
+              };
         try {
           await save(nextSettings);
           setInvoice(

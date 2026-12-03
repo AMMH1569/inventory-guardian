@@ -5,6 +5,7 @@ import { saveSharedSettings, SETTINGS_QUERY_KEY, useSharedSettings } from "@/lib
 import {
   DEFAULT_UNIT,
   isCurrency,
+  type InvoiceBusinessType,
   type Currency,
   type PaymentStatus,
   type Unit,
@@ -16,7 +17,10 @@ export type InvoiceSettings = {
   defaultCurrency: Currency;
   invoicePrefix: string;
   invoiceNumberPadding: number;
+  /** Legacy counter retained for older settings data; mirrors the liquor counter. */
   nextInvoiceNumber: number;
+  nextCargoInvoiceNumber: number;
+  nextLiquorInvoiceNumber: number;
   defaultPaymentStatus: PaymentStatus;
   defaultUnit: Unit;
   unitDefaultVersion: 2;
@@ -132,6 +136,8 @@ export const DEFAULT_SETTINGS: InvoiceSettings = {
   invoicePrefix: "INV-",
   invoiceNumberPadding: 4,
   nextInvoiceNumber: 1,
+  nextCargoInvoiceNumber: 1,
+  nextLiquorInvoiceNumber: 1,
   defaultPaymentStatus: "unpaid",
   defaultUnit: DEFAULT_UNIT,
   unitDefaultVersion: 2,
@@ -159,6 +165,10 @@ export function validateInvoiceSettings(settings: InvoiceSettings) {
     throw new Error("Invoice number digits must be between 1 and 10");
   if (!Number.isInteger(settings.nextInvoiceNumber) || settings.nextInvoiceNumber < 1)
     throw new Error("Next invoice number must be a whole number above zero");
+  if (!Number.isInteger(settings.nextCargoInvoiceNumber) || settings.nextCargoInvoiceNumber < 1)
+    throw new Error("Next cargo invoice number must be a whole number above zero");
+  if (!Number.isInteger(settings.nextLiquorInvoiceNumber) || settings.nextLiquorInvoiceNumber < 1)
+    throw new Error("Next liquor invoice number must be a whole number above zero");
   if (settings.defaultTaxRate < 0 || !Number.isFinite(settings.defaultTaxRate))
     throw new Error("Default tax rate cannot be negative");
   if (settings.invoiceFontSize < 12 || settings.invoiceFontSize > 22)
@@ -175,6 +185,24 @@ export function validateInvoiceSettings(settings: InvoiceSettings) {
 /** Merges stored settings over the defaults so older/partial data never breaks. */
 export function normalizeSettings(raw: unknown): InvoiceSettings {
   const s = (raw ?? {}) as Partial<InvoiceSettings>;
+  const legacyNextInvoiceNumber =
+    typeof s.nextInvoiceNumber === "number" &&
+    Number.isInteger(s.nextInvoiceNumber) &&
+    s.nextInvoiceNumber > 0
+      ? s.nextInvoiceNumber
+      : DEFAULT_SETTINGS.nextInvoiceNumber;
+  const nextCargoInvoiceNumber =
+    typeof s.nextCargoInvoiceNumber === "number" &&
+    Number.isInteger(s.nextCargoInvoiceNumber) &&
+    s.nextCargoInvoiceNumber > 0
+      ? s.nextCargoInvoiceNumber
+      : DEFAULT_SETTINGS.nextCargoInvoiceNumber;
+  const nextLiquorInvoiceNumber =
+    typeof s.nextLiquorInvoiceNumber === "number" &&
+    Number.isInteger(s.nextLiquorInvoiceNumber) &&
+    s.nextLiquorInvoiceNumber > 0
+      ? s.nextLiquorInvoiceNumber
+      : legacyNextInvoiceNumber;
   return {
     ...DEFAULT_SETTINGS,
     ...s,
@@ -186,12 +214,9 @@ export function normalizeSettings(raw: unknown): InvoiceSettings {
       s.invoiceNumberPadding > 0
         ? Math.min(s.invoiceNumberPadding, 10)
         : DEFAULT_SETTINGS.invoiceNumberPadding,
-    nextInvoiceNumber:
-      typeof s.nextInvoiceNumber === "number" &&
-      Number.isInteger(s.nextInvoiceNumber) &&
-      s.nextInvoiceNumber > 0
-        ? s.nextInvoiceNumber
-        : DEFAULT_SETTINGS.nextInvoiceNumber,
+    nextInvoiceNumber: nextLiquorInvoiceNumber,
+    nextCargoInvoiceNumber,
+    nextLiquorInvoiceNumber,
     defaultCurrency: isCurrency(s.defaultCurrency)
       ? s.defaultCurrency
       : DEFAULT_SETTINGS.defaultCurrency,
@@ -223,8 +248,13 @@ export function normalizeSettings(raw: unknown): InvoiceSettings {
   };
 }
 
-export function formatInvoiceNumber(settings: InvoiceSettings) {
-  return `${settings.invoicePrefix}${String(settings.nextInvoiceNumber).padStart(
+export function formatInvoiceNumber(
+  settings: InvoiceSettings,
+  businessType: InvoiceBusinessType = "cargo",
+) {
+  const nextNumber =
+    businessType === "cargo" ? settings.nextCargoInvoiceNumber : settings.nextLiquorInvoiceNumber;
+  return `${settings.invoicePrefix}${String(nextNumber).padStart(
     Math.max(0, settings.invoiceNumberPadding),
     "0",
   )}`;

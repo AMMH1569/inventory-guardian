@@ -120,13 +120,22 @@ export function InvoiceSettingsDialog({
                   onChange={(e) => set("invoiceNumberPadding", Number(e.target.value))}
                 />
               </Field>
-              <Field label="Next Number">
+              <Field label="Next Cargo Invoice Number">
                 <Input
                   type="number"
                   min={1}
                   className="h-10"
-                  value={draft.nextInvoiceNumber}
-                  onChange={(e) => set("nextInvoiceNumber", Number(e.target.value))}
+                  value={draft.nextCargoInvoiceNumber}
+                  onChange={(e) => set("nextCargoInvoiceNumber", Number(e.target.value))}
+                />
+              </Field>
+              <Field label="Next Liquor Invoice Number">
+                <Input
+                  type="number"
+                  min={1}
+                  className="h-10"
+                  value={draft.nextLiquorInvoiceNumber}
+                  onChange={(e) => set("nextLiquorInvoiceNumber", Number(e.target.value))}
                 />
               </Field>
               <Field label="Default Payment Status">
