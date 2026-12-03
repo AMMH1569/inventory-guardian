@@ -17,18 +17,27 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { downloadBlob, formatDate, formatDateTime, money, toCsv } from "@/lib/inventory";
+import { UNITS } from "@/lib/invoice-maker/invoice-pdf";
 
 export const Route = createFileRoute("/_authenticated/history")({
   head: () => ({
     meta: [
-      { title: "History — Inventory Management System" },
+      { title: "History — Air Cargo and Liquor Distribution" },
       {
         name: "description",
-        content: "Complete inventory history filtered by date, month, shop, product, admin and payment status.",
+        content:
+          "Complete inventory history filtered by date, month, shop, product, admin and payment status.",
       },
-      { property: "og:title", content: "History — Inventory Management System" },
+      { property: "og:title", content: "History — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Complete inventory movement history with filters." },
       { name: "robots", content: "noindex" },
     ],
@@ -46,6 +55,7 @@ function HistoryPage() {
   const [admin, setAdmin] = useState(ALL);
   const [direction, setDirection] = useState(ALL);
   const [payment, setPayment] = useState(ALL);
+  const [unit, setUnit] = useState(ALL);
 
   const movements = useQuery({
     queryKey: ["history"],
@@ -86,12 +96,11 @@ function HistoryPage() {
     () =>
       Array.from(
         new Map(
-          (movements.data ?? [])
-            .flatMap((m) => {
-              if (m.shop_id && m.shops?.name) return [[m.shop_id, m.shops.name]];
-              if (m.customer_name) return [[`customer:${m.customer_name}`, m.customer_name]];
-              return [];
-            }),
+          (movements.data ?? []).flatMap((m) => {
+            if (m.shop_id && m.shops?.name) return [[m.shop_id, m.shops.name]];
+            if (m.customer_name) return [[`customer:${m.customer_name}`, m.customer_name]];
+            return [];
+          }),
         ),
       ),
     [movements.data],
@@ -133,12 +142,13 @@ function HistoryPage() {
         }
       }
       if (product !== ALL && m.product_id !== product) return false;
+      if (unit !== ALL && m.unit !== unit) return false;
       if (direction !== ALL && m.direction !== direction) return false;
       if (payment !== ALL && m.payment_status !== payment) return false;
       if (admin !== ALL && (m.profiles as { email?: string } | null)?.email !== admin) return false;
       return true;
     });
-  }, [movements.data, date, month, shop, product, direction, payment, admin]);
+  }, [movements.data, date, month, shop, product, unit, direction, payment, admin]);
 
   const exportRows = () =>
     rows.map((m) => ({
@@ -150,6 +160,7 @@ function HistoryPage() {
       product: m.products?.name ?? "",
       sku: m.products?.sku ?? "",
       quantity: m.quantity,
+      unit: m.unit,
       direction: m.direction,
       shop: m.shops?.name ?? m.customer_name ?? "",
       currency: m.currency,
@@ -166,6 +177,7 @@ function HistoryPage() {
     setMonth("");
     setShop(ALL);
     setProduct(ALL);
+    setUnit(ALL);
     setAdmin(ALL);
     setDirection(ALL);
     setPayment(ALL);
@@ -260,6 +272,22 @@ function HistoryPage() {
               </Select>
             </div>
             <div>
+              <Label className="mb-1.5 block text-xs">Unit</Label>
+              <Select value={unit} onValueChange={setUnit}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All units</SelectItem>
+                  {UNITS.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
               <Label className="mb-1.5 block text-xs">Admin</Label>
               <Select value={admin} onValueChange={setAdmin}>
                 <SelectTrigger>
@@ -345,7 +373,7 @@ function HistoryPage() {
                     <TableCell className="font-medium">{m.products?.name ?? "—"}</TableCell>
                     <TableCell className="text-right">
                       {m.direction === "IN" ? "+" : "−"}
-                      {m.quantity}
+                      {m.quantity} {m.unit}
                     </TableCell>
                     <TableCell>{m.shops?.name ?? m.customer_name ?? "—"}</TableCell>
                     <TableCell className="text-right">{money(m.unit_price, m.currency)}</TableCell>
@@ -391,7 +419,9 @@ function HistoryPage() {
                 {(audits.data ?? []).map((a) => (
                   <TableRow key={a.id}>
                     <TableCell>{formatDateTime(a.created_at)}</TableCell>
-                    <TableCell className="text-muted-foreground">{a.actor_email ?? "system"}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {a.actor_email ?? "system"}
+                    </TableCell>
                     <TableCell className="font-medium">{a.action}</TableCell>
                     <TableCell className="text-muted-foreground">{a.entity}</TableCell>
                   </TableRow>

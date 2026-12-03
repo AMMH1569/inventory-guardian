@@ -284,6 +284,19 @@ export const createAccount = createServerFn({ method: "POST" })
       );
     }
 
+    // Older Auth triggers may assign a role when the user row is created.
+    // Replace any trigger-assigned role with the Admin's explicit selection.
+    const { error: existingRoleError } = await supabaseAdmin
+      .from("user_roles")
+      .delete()
+      .eq("user_id", created.user.id);
+    if (existingRoleError) {
+      const { error: cleanupError } = await supabaseAdmin.auth.admin.deleteUser(created.user.id);
+      throw new Error(
+        `Could not prepare the account role: ${existingRoleError.message}.${cleanupError ? ` Account cleanup failed: ${cleanupError.message}` : " The newly created account was rolled back."}`,
+      );
+    }
+
     const { error: roleError } = await supabaseAdmin.from("user_roles").insert({
       user_id: created.user.id,
       role: data.role,
@@ -547,7 +560,7 @@ export const createBackup = createServerFn({ method: "POST" })
       const snapshot = {
         version: APP_VERSION,
         created_at: new Date().toISOString(),
-        system: { app: "Inventory Management System", schema_version: 1 },
+        system: { app: "Air Cargo and Liquor Distribution", schema_version: 1 },
         counts,
         tables,
       };
@@ -646,7 +659,7 @@ export const downloadBackupArchive = createServerFn({ method: "POST" })
           created_at: backup.created_at,
           created_by: backup.created_by_email,
           version: backup.version,
-          app: "Inventory Management System",
+          app: "Air Cargo and Liquor Distribution",
           record_counts: snapshot.counts,
           total_records: backup.total_records,
         },

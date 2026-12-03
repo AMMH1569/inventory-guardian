@@ -57,6 +57,7 @@ import {
   hasInventoryLines,
   type Currency,
   type Invoice,
+  type InvoiceBusinessType,
   type LineItem,
   type PaymentStatus,
   type Unit,
@@ -78,9 +79,11 @@ import {
 } from "@/lib/invoice-maker/payment-methods.functions";
 import {
   DEFAULT_COMPANY_SETTINGS,
+  normalizeInventoryDefaults,
   normalizeCompanySettings,
   useSharedSettings,
 } from "@/lib/shared-settings";
+import { calculateLiquorBottlePrice } from "@/lib/liquor-pricing";
 import { InvoiceSettingsDialog } from "@/components/invoice-maker/invoice-settings-dialog";
 import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
 import {
@@ -116,8 +119,10 @@ function createFreshInvoice(
   company = DEFAULT_COMPANY_SETTINGS,
   paymentMethods: PaymentMethod[] = DEFAULT_PAYMENT_METHODS,
   staffCode = "",
+  businessType: InvoiceBusinessType = "cargo",
 ): Invoice {
   return {
+    businessType,
     invoiceNumber: formatInvoiceNumber(settings),
     date: today(),
     currency: settings.defaultCurrency,
@@ -139,11 +144,14 @@ function createFreshInvoice(
   };
 }
 
-export function InvoiceMakerPage() {
+export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusinessType }) {
   const qc = useQueryClient();
   const { settings, save, loaded } = useInvoiceSettings();
   const sharedSettingsQuery = useSharedSettings();
   const company = normalizeCompanySettings(sharedSettingsQuery.data?.["company"]);
+  const inventoryDefaults = normalizeInventoryDefaults(
+    sharedSettingsQuery.data?.["inventory_defaults"],
+  );
   const {
     records,
     save: saveToHistory,
@@ -195,7 +203,15 @@ export function InvoiceMakerPage() {
     [paymentMethodsQuery.data],
   );
 
-  const [invoice, setInvoice] = useState<Invoice>(() => createFreshInvoice(DEFAULT_SETTINGS));
+  const [invoice, setInvoice] = useState<Invoice>(() =>
+    createFreshInvoice(
+      DEFAULT_SETTINGS,
+      DEFAULT_COMPANY_SETTINGS,
+      DEFAULT_PAYMENT_METHODS,
+      "",
+      businessType,
+    ),
+  );
   const selectedPaymentMethod =
     paymentMethods.find(
       (method) => method.active && formatPaymentMethod(method) === invoice.paymentDetails,
@@ -216,6 +232,7 @@ export function InvoiceMakerPage() {
       const staffCode = p.staffCode || staffCodeQuery.data;
       return {
         ...p,
+        businessType: p.businessType ?? businessType,
         invoiceNumber: formatInvoiceNumber(settings),
         currency: settings.defaultCurrency,
         taxRate: settings.defaultTaxRate,
@@ -230,6 +247,7 @@ export function InvoiceMakerPage() {
       };
     });
   }, [
+    businessType,
     loaded,
     sharedSettingsQuery.isSuccess,
     paymentMethodsQuery.isSuccess,
@@ -284,31 +302,13 @@ export function InvoiceMakerPage() {
   const totals = useMemo(() => computeTotals(invoice), [invoice]);
 
   const downloadPdf = async () => {
-    if (!printRef.current || busy) return;
+    if (!printRef.current || busy || saving) return;
     setBusy(true);
     try {
       await generateInvoicePdf(printRef.current, invoice);
     } catch (error) {
       console.error("Invoice PDF export failed", error);
       toast.error("Could not export the invoice PDF. Please try again or save it as images.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const downloadImage = async () => {
-    if (!printRef.current || busy) return;
-    setBusy(true);
-    try {
-      const result = await generateInvoiceImage(printRef.current, invoice);
-      toast.success(
-        result.format === "zip"
-          ? `Downloaded ${result.pageCount} invoice pages as a ZIP of images.`
-          : "Invoice image downloaded.",
-      );
-    } catch (error) {
-      console.error("Invoice image export failed", error);
-      toast.error("Could not save the invoice images. Please try again or download the PDF.");
     } finally {
       setBusy(false);
     }
@@ -370,17 +370,15 @@ export function InvoiceMakerPage() {
    * The editor keeps its data whenever inventory refuses the operation.
    */
   const handleSave = async () => {
-    if (saving) return;
+    if (saving || busy) return;
     setSaving(true);
     try {
       let staffCode = editingHistoryId ? invoice.staffCode : undefined;
       if (!staffCode) {
         try {
-          staffCode = await getCurrentStaffCode() ?? undefined;
+          staffCode = (await getCurrentStaffCode()) ?? undefined;
         } catch (error) {
-          toast.error(
-            error instanceof Error ? error.message : "Could not load your staff code",
-          );
+          toast.error(error instanceof Error ? error.message : "Could not load your staff code");
           return;
         }
       }
@@ -388,8 +386,11 @@ export function InvoiceMakerPage() {
         toast.error("Ask an administrator to assign your staff code before saving this invoice.");
         return;
       }
-      const invoiceWithStaffCode =
-        invoice.staffCode === staffCode ? invoice : { ...invoice, staffCode };
+      const invoiceWithStaffCode = {
+        ...invoice,
+        businessType: invoice.businessType ?? businessType,
+        staffCode,
+      };
 
       // Lock in a stable reference before the first attempt so retries reuse it.
       const reference = ensureReference(invoiceWithStaffCode);
@@ -411,30 +412,52 @@ export function InvoiceMakerPage() {
 
       if (editingHistoryId) {
         updateHistoryRecord(editingHistoryId, finalInvoice);
+      } else {
+        saveToHistory(finalInvoice);
+      }
+
+      let imageSaveError: unknown = null;
+      try {
+        if (!printRef.current) throw new Error("The invoice preview is not ready.");
+        await generateInvoiceImage(printRef.current, finalInvoice);
+      } catch (error) {
+        imageSaveError = error;
+        console.error("Invoice image export failed", error);
+      }
+
+      if (editingHistoryId) {
         setEditingHistoryId(null);
-        setInvoice(createFreshInvoice(settings, company, paymentMethods, staffCode));
+        setInvoice(createFreshInvoice(settings, company, paymentMethods, staffCode, businessType));
       } else {
         const nextSettings = {
           ...settings,
           nextInvoiceNumber: settings.nextInvoiceNumber + 1,
         };
-        saveToHistory(finalInvoice);
         try {
           await save(nextSettings);
           setInvoice(
-            createFreshInvoice(nextSettings, company, paymentMethods, staffCode),
+            createFreshInvoice(nextSettings, company, paymentMethods, staffCode, businessType),
           );
         } catch (error) {
+          const imageStatus = imageSaveError
+            ? " The invoice image could not be downloaded."
+            : " The invoice image was downloaded.";
           toast.error(
-            `Invoice saved, but the next invoice number could not be updated: ${
+            `Invoice saved to history.${imageStatus} The next invoice number could not be updated: ${
               error instanceof Error ? error.message : "Unknown error"
             }`,
           );
-          setInvoice(createFreshInvoice(settings, company, paymentMethods, staffCode));
+          setInvoice(
+            createFreshInvoice(settings, company, paymentMethods, staffCode, businessType),
+          );
           return;
         }
       }
-      toast.success("The invoice has been saved.");
+      if (imageSaveError) {
+        toast.error("Invoice saved to history, but its image could not be downloaded.");
+      } else {
+        toast.success("Invoice saved to history and image downloaded.");
+      }
     } finally {
       setSaving(false);
     }
@@ -448,7 +471,7 @@ export function InvoiceMakerPage() {
       >
         <div className="mb-6 flex items-center justify-between gap-3 sm:mb-8">
           <h1 className="truncate text-lg font-bold text-card-foreground sm:text-xl">
-            Invoice Generator
+            {businessType === "cargo" ? "Cargo Invoice Generator" : "Liquor Invoice Generator"}
           </h1>
           <div className="flex shrink-0 gap-2">
             <Button
@@ -472,15 +495,20 @@ export function InvoiceMakerPage() {
           </div>
         </div>
         <div className="mb-4 rounded-md bg-muted px-3 py-2 text-sm">
-          Staff code:{" "}
-          <span className="font-mono font-semibold">
-            {staffCodeQuery.data ||
-              (staffCodeQuery.isLoading
-                ? "Loading…"
-                : staffCodeQuery.isError
-                  ? "Unavailable"
-                  : "Not assigned")}
-          </span>
+          <div>
+            Made for: <span className="font-semibold capitalize">{businessType}</span>
+          </div>
+          <div>
+            Staff code:{" "}
+            <span className="font-mono font-semibold">
+              {staffCodeQuery.data ||
+                (staffCodeQuery.isLoading
+                  ? "Loading…"
+                  : staffCodeQuery.isError
+                    ? "Unavailable"
+                    : "Not assigned")}
+            </span>
+          </div>
         </div>
         {staffCodeQuery.isSuccess && !staffCodeQuery.data ? (
           <p role="alert" className="mb-4 text-sm text-destructive">
@@ -508,6 +536,9 @@ export function InvoiceMakerPage() {
                 <Select
                   value={invoice.currency}
                   onValueChange={(v) => set("currency", v as Currency)}
+                  disabled={invoice.items.some(
+                    (item) => item.inventoryProductId && item.unit === "bottle",
+                  )}
                 >
                   <SelectTrigger className="h-10">
                     <SelectValue />
@@ -520,6 +551,13 @@ export function InvoiceMakerPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                {invoice.items.some(
+                  (item) => item.inventoryProductId && item.unit === "bottle",
+                ) ? (
+                  <p className="text-xs text-muted-foreground">
+                    Bottle prices use the formula; all invoice items share MMK.
+                  </p>
+                ) : null}
               </div>
             </div>
             <div className="space-y-1.5">
@@ -673,16 +711,43 @@ export function InvoiceMakerPage() {
                         value={item.inventoryProductId}
                         productName={item.productName}
                         sku={item.sku}
-                        onSelect={(p) =>
-                          updateItem(item.id, {
-                            inventoryProductId: p.id,
-                            sku: p.sku,
-                            productName: p.name,
-                            ...(p.category_name ? { categoryName: p.category_name } : {}),
-                            rate: Number(p.cost_amount) || 0,
-                            description: item.description?.trim() ? item.description : p.name,
-                          })
-                        }
+                        onSelect={(p) => {
+                          const bottlePrice =
+                            p.unit === "bottle"
+                              ? calculateLiquorBottlePrice(
+                                  p.cost_amount,
+                                  inventoryDefaults.liquor_exchange_rate,
+                                )
+                              : null;
+                          if (p.unit === "bottle" && bottlePrice === null) {
+                            toast.error(
+                              "Set the liquor exchange rate in Settings and add this product's cost to calculate its bottle price.",
+                            );
+                          }
+                          setInvoice((current) => ({
+                            ...current,
+                            currency: p.unit === "bottle" ? "MMK" : current.currency,
+                            items: current.items.map((currentItem) =>
+                              currentItem.id === item.id
+                                ? {
+                                    ...currentItem,
+                                    inventoryProductId: p.id,
+                                    sku: p.sku,
+                                    productName: p.name,
+                                    unit: p.unit,
+                                    ...(p.category_name ? { categoryName: p.category_name } : {}),
+                                    rate:
+                                      p.unit === "bottle"
+                                        ? (bottlePrice ?? 0)
+                                        : Number(p.cost_amount) || 0,
+                                    description: currentItem.description?.trim()
+                                      ? currentItem.description
+                                      : p.name,
+                                  }
+                                : currentItem,
+                            ),
+                          }));
+                        }}
                       />
                     </div>
                   </div>
@@ -973,25 +1038,17 @@ export function InvoiceMakerPage() {
           <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
             <Button
               onClick={downloadPdf}
-              disabled={busy}
+              disabled={busy || saving}
               className="h-11 w-full min-w-0 justify-center whitespace-nowrap px-2 text-sm font-semibold shadow-lg shadow-primary/10"
             >
               <Download className="mr-2 h-4 w-4" /> {busy ? "Preparing…" : "Download PDF"}
             </Button>
             <Button
               variant="outline"
-              onClick={downloadImage}
-              disabled={busy}
               className="h-11 w-full min-w-0 justify-center whitespace-nowrap px-2 text-sm font-semibold"
-            >
-              <Download className="mr-2 h-4 w-4" /> Save as Image
-            </Button>
-            <Button
-              variant="outline"
-              className="h-11 w-full min-w-0 justify-center whitespace-nowrap px-2 text-sm font-semibold"
-              disabled={saving}
+              disabled={saving || busy}
               onClick={handleSave}
-              title="Save to history"
+              title="Save invoice to history and download its image"
             >
               <Save className="mr-2 h-4 w-4" /> {saving ? "Saving…" : "Save"}
             </Button>
@@ -1000,7 +1057,7 @@ export function InvoiceMakerPage() {
               variant="outline"
               className="h-11 w-full min-w-0 justify-center"
               onClick={printInvoice}
-              disabled={busy}
+              disabled={busy || saving}
               aria-label="Print invoice"
               title="Print invoice"
             >
@@ -1015,6 +1072,7 @@ export function InvoiceMakerPage() {
         <div className="no-print flex-1 overflow-y-auto bg-preview p-4 sm:p-6 lg:p-10">
           <HistoryPanel
             records={records}
+            businessType={businessType}
             busy={busy}
             onView={viewFromHistory}
             onEdit={editFromHistory}
@@ -1040,8 +1098,7 @@ export function InvoiceMakerPage() {
           invoice={invoice}
           settings={settings}
           onDownload={downloadPdf}
-          onDownloadImage={downloadImage}
-          busy={busy}
+          busy={busy || saving}
         />
       </div>
 
@@ -1117,13 +1174,11 @@ function InvoicePreview({
   invoice,
   settings,
   onDownload,
-  onDownloadImage,
   busy,
 }: {
   invoice: Invoice;
   settings: InvoiceSettings;
   onDownload: () => void;
-  onDownloadImage: () => void;
   busy: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1162,15 +1217,6 @@ function InvoicePreview({
         >
           <Download className="mr-2 h-3.5 w-3.5" /> PDF
         </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          className="shrink-0 border-preview-foreground/20 bg-preview-foreground/10 text-preview-foreground hover:bg-preview-foreground/20 hover:text-preview-foreground"
-          onClick={onDownloadImage}
-        >
-          <Download className="mr-2 h-3.5 w-3.5" /> Save as Image
-        </Button>
       </div>
 
       <div className="rounded-2xl shadow-2xl" style={{ height: paperHeight * scale }}>
@@ -1180,7 +1226,8 @@ function InvoicePreview({
       </div>
 
       <p className="mt-4 text-center text-xs text-preview-foreground/60">
-        Long invoices continue onto additional PDF or image pages.
+        PDFs fit on one A4 page. Long invoices may appear smaller; saved images can span multiple
+        pages.
       </p>
     </div>
   );
@@ -1265,6 +1312,7 @@ function matchesDateFilter(
 
 function HistoryPanel({
   records,
+  businessType,
   busy,
   onView,
   onEdit,
@@ -1273,6 +1321,7 @@ function HistoryPanel({
   onBack,
 }: {
   records: HistoryRecord[];
+  businessType: InvoiceBusinessType;
   busy: boolean;
   onView: (r: HistoryRecord) => void;
   onEdit: (r: HistoryRecord) => void;
@@ -1285,9 +1334,14 @@ function HistoryPanel({
   const [customEnd, setCustomEnd] = useState("");
   const [monthYear, setMonthYear] = useState("");
   const [person, setPerson] = useState<"all" | HonorificKey>("all");
+  const [unitFilter, setUnitFilter] = useState("all");
 
+  const typeRecords = useMemo(
+    () => records.filter((record) => (record.invoice.businessType ?? "cargo") === businessType),
+    [records, businessType],
+  );
   const filtered = useMemo(() => {
-    return records
+    return typeRecords
       .filter((r) =>
         matchesDateFilter(
           r.invoice.date || r.savedAt,
@@ -1298,17 +1352,21 @@ function HistoryPanel({
         ),
       )
       .filter((r) => person === "all" || matchesHonorific(r.invoice.toName || "", person))
+      .filter(
+        (r) => unitFilter === "all" || r.invoice.items.some((item) => item.unit === unitFilter),
+      )
       .slice()
       .sort(
         (a, b) =>
           new Date(b.invoice.date || b.savedAt).getTime() -
           new Date(a.invoice.date || a.savedAt).getTime(),
       );
-  }, [records, dateFilter, customStart, customEnd, monthYear, person]);
+  }, [typeRecords, dateFilter, customStart, customEnd, monthYear, person, unitFilter]);
 
   const filtersActive =
     dateFilter !== "all" ||
     person !== "all" ||
+    unitFilter !== "all" ||
     customStart !== "" ||
     customEnd !== "" ||
     monthYear !== "";
@@ -1319,6 +1377,7 @@ function HistoryPanel({
     setCustomEnd("");
     setMonthYear("");
     setPerson("all");
+    setUnitFilter("all");
   };
 
   return (
@@ -1327,7 +1386,9 @@ function HistoryPanel({
         <Button variant="outline" size="sm" className="shrink-0 bg-card" onClick={onBack}>
           <ArrowLeft className="mr-2 h-3.5 w-3.5" /> Back
         </Button>
-        <h2 className="text-xl font-bold text-preview-foreground">Invoice History</h2>
+        <h2 className="text-xl font-bold capitalize text-preview-foreground">
+          {businessType} Invoice History
+        </h2>
       </div>
 
       {/* Filters */}
@@ -1360,6 +1421,22 @@ function HistoryPanel({
               {HONORIFICS.map((h) => (
                 <SelectItem key={h.key} value={h.key}>
                   {h.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label className="text-xs font-medium">Unit</Label>
+          <Select value={unitFilter} onValueChange={setUnitFilter}>
+            <SelectTrigger className="h-10">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All units</SelectItem>
+              {UNITS.map((unit) => (
+                <SelectItem key={unit} value={unit}>
+                  {unit}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -1408,9 +1485,9 @@ function HistoryPanel({
       </div>
 
       {/* Records */}
-      {records.length === 0 ? (
+      {typeRecords.length === 0 ? (
         <p className="rounded-2xl bg-card p-10 text-center text-sm text-muted-foreground shadow-lg">
-          No invoice history yet.
+          No {businessType} invoice history yet.
         </p>
       ) : filtered.length === 0 ? (
         <p className="rounded-2xl bg-card p-10 text-center text-sm text-muted-foreground shadow-lg">
@@ -1448,6 +1525,10 @@ function HistoryPanel({
                     Made by:{" "}
                     <span className="font-mono font-medium text-card-foreground">
                       {r.invoice.staffCode || "—"}
+                    </span>
+                    {" · "}Made for:{" "}
+                    <span className="font-medium capitalize text-card-foreground">
+                      {r.invoice.businessType ?? "unspecified"}
                     </span>
                   </p>
                 </div>

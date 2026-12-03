@@ -50,7 +50,8 @@ const NAV = [
   { to: "/history", label: "History", icon: History },
   { to: "/backups", label: "Backups", icon: DatabaseBackup },
   { to: "/settings", label: "Settings", icon: Settings },
-  { to: "/invoice-maker", label: "Invoice Maker", icon: FileText },
+  { to: "/invoice-maker", label: "Cargo Invoice", icon: FileText },
+  { to: "/liquor-invoice-maker", label: "Liquor Invoice", icon: FileText },
 ] as const;
 
 export function AppShell({ children, role }: { children: ReactNode; role: AppRole }) {
@@ -128,7 +129,9 @@ export function AppShell({ children, role }: { children: ReactNode; role: AppRol
           <span className="flex size-8 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
             <Boxes className="size-4" />
           </span>
-          <span className="text-sm font-semibold">Inventory System</span>
+          <span className="text-xs font-semibold leading-tight">
+            Air Cargo and Liquor Distribution
+          </span>
           <button
             className="ml-auto lg:hidden"
             onClick={() => setOpen(false)}

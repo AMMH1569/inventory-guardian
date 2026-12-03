@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import type { Unit } from "@/lib/invoice-maker/units";
 
 export const CURRENCIES = ["USD", "SGD", "THB", "VND", "KRW", "MMK"] as const;
 export type Currency = (typeof CURRENCIES)[number];
@@ -20,6 +21,7 @@ export type Product = {
   brand_id: string | null;
   image_url: string | null;
   current_stock: number;
+  unit: Unit;
   min_stock: number;
   cost_amount: number | null;
   cost_currency: string | null;
@@ -35,6 +37,7 @@ export type Movement = {
   direction: "IN" | "OUT";
   product_id: string;
   quantity: number;
+  unit: Unit;
   currency: string;
   unit_price: number | null;
   amount: number | null;
@@ -127,5 +130,7 @@ export function toCsv(rows: Record<string, unknown>[]) {
     const s = typeof v === "object" ? JSON.stringify(v) : String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  return [headers.join(","), ...rows.map((r) => headers.map((h) => esc(r[h])).join(","))].join("\n");
+  return [headers.join(","), ...rows.map((r) => headers.map((h) => esc(r[h])).join(","))].join(
+    "\n",
+  );
 }

@@ -20,9 +20,9 @@ import { formatDate, formatDateTime, money } from "@/lib/inventory";
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
     meta: [
-      { title: "Dashboard — Inventory Management System" },
+      { title: "Dashboard — Air Cargo and Liquor Distribution" },
       { name: "description", content: "Live stock levels, recent movements and backup status." },
-      { property: "og:title", content: "Dashboard — Inventory Management System" },
+      { property: "og:title", content: "Dashboard — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Live stock levels, recent movements and backup status." },
       { name: "robots", content: "noindex" },
     ],

@@ -12,7 +12,9 @@ export const Route = createFileRoute("/api/public/inventory/products")({
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { data, error } = await supabaseAdmin
           .from("products")
-          .select("id, name, sku, current_stock, cost_amount, cost_currency, category:categories(id, name)")
+          .select(
+            "id, name, sku, unit, current_stock, cost_amount, cost_currency, category:categories(id, name)",
+          )
           .eq("status", "active")
           .is("archived_at", null)
           .order("name");
@@ -24,6 +26,7 @@ export const Route = createFileRoute("/api/public/inventory/products")({
             id: product.id,
             name: product.name,
             sku: product.sku,
+            unit: product.unit,
             current_stock: product.current_stock,
             cost_amount: product.cost_amount,
             cost_currency: product.cost_currency,

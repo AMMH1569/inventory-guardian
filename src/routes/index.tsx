@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Inventory Management System — Stock, Shops & Protected Backups" },
+      { title: "Air Cargo and Liquor Distribution" },
       {
         name: "description",
         content:
@@ -16,7 +16,7 @@ export const Route = createFileRoute("/")({
       },
       {
         property: "og:title",
-        content: "Inventory Management System — Stock, Shops & Protected Backups",
+        content: "Air Cargo and Liquor Distribution",
       },
       {
         property: "og:description",
@@ -54,7 +54,7 @@ function Landing() {
             <span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground">
               <Boxes className="size-5" />
             </span>
-            <span className="font-semibold">Inventory Management System</span>
+            <span className="font-semibold">Air Cargo and Liquor Distribution</span>
           </div>
           <Button onClick={() => navigate({ to: "/auth" })}>Admin sign in</Button>
         </div>

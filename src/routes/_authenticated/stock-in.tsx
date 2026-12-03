@@ -37,17 +37,19 @@ import {
 import { CURRENCIES, CURRENCY_LABELS, formatDate, money, type Currency } from "@/lib/inventory";
 import { StockMovementEditDialog } from "@/components/stock-movement-edit-dialog";
 import { normalizeInventoryDefaults, useSharedSettings } from "@/lib/shared-settings";
+import { calculateLiquorBottlePrice } from "@/lib/liquor-pricing";
 import { getCurrentStaffCode } from "@/lib/staff-code";
+import { DEFAULT_UNIT, isUnit, UNITS, type Unit } from "@/lib/invoice-maker/units";
 
 export const Route = createFileRoute("/_authenticated/stock-in")({
   head: () => ({
     meta: [
-      { title: "Stock In — Inventory Management System" },
+      { title: "Stock In — Air Cargo and Liquor Distribution" },
       {
         name: "description",
         content: "Record incoming inventory with quantity, currency, carry fee and order fee.",
       },
-      { property: "og:title", content: "Stock In — Inventory Management System" },
+      { property: "og:title", content: "Stock In — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Record incoming inventory and fees." },
       { name: "robots", content: "noindex" },
     ],
@@ -60,6 +62,7 @@ const newStockInItem = (id: string = crypto.randomUUID()) => ({
   product_id: "",
   quantity: "1",
   unit_price: "",
+  unit: DEFAULT_UNIT,
 });
 
 const empty = {
@@ -107,7 +110,7 @@ function StockInPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
-        .select("id, name, sku, current_stock, archived_at")
+        .select("id, name, sku, unit, current_stock, cost_amount, archived_at")
         .order("name");
       if (error) throw error;
       return data;
@@ -142,8 +145,11 @@ function StockInPage() {
         );
       }
       if (form.items.length === 0) throw new Error("Add at least one product");
+      if (form.items.some((item) => item.unit === "bottle") && form.currency !== "MMK")
+        throw new Error("Liquor bottle prices are calculated in MMK. Set the order currency to MMK.");
       for (const [index, item] of form.items.entries()) {
         if (!item.product_id) throw new Error(`Choose a product for item ${index + 1}`);
+        if (!isUnit(item.unit)) throw new Error(`Choose a valid unit for item ${index + 1}`);
         const quantity = Number(item.quantity);
         if (!Number.isInteger(quantity) || quantity <= 0)
           throw new Error(`Quantity for item ${index + 1} must be a whole number above zero`);
@@ -155,6 +161,7 @@ function StockInPage() {
           product_id: item.product_id,
           quantity: Number(item.quantity),
           unit_price: item.unit_price ? Number(item.unit_price) : null,
+          unit: item.unit,
         })),
         _currency: form.currency,
         _carry_fee: form.carry_fee ? Number(form.carry_fee) : 0,
@@ -299,7 +306,7 @@ function StockInPage() {
                             className={selected ? "truncate" : "truncate text-muted-foreground"}
                           >
                             {selected
-                              ? `${selected.name} · ${selected.sku} (${selected.current_stock})`
+                              ? `${selected.name} · ${selected.sku} (${selected.current_stock} ${selected.unit})`
                               : "Choose a product"}
                           </span>
                           <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
@@ -326,7 +333,40 @@ function StockInPage() {
                                     key={product.id}
                                     value={`${product.name} ${product.sku}`}
                                     onSelect={() => {
-                                      updateItem(item.id, { product_id: product.id });
+                                      if (!isUnit(product.unit)) {
+                                        toast.error("This product has an unsupported unit");
+                                        return;
+                                      }
+                                      const bottlePrice =
+                                        product.unit === "bottle"
+                                          ? calculateLiquorBottlePrice(
+                                              product.cost_amount,
+                                              defaults.liquor_exchange_rate,
+                                            )
+                                          : null;
+                                      if (product.unit === "bottle" && bottlePrice === null) {
+                                        toast.error(
+                                          "Set this product's cost and the liquor exchange rate in Settings to calculate its bottle price. You can enter a price manually.",
+                                        );
+                                      }
+                                      setForm((current) => ({
+                                        ...current,
+                                        currency:
+                                          product.unit === "bottle" ? "MMK" : current.currency,
+                                        items: current.items.map((currentItem) =>
+                                          currentItem.id === item.id
+                                            ? {
+                                                ...currentItem,
+                                                product_id: product.id,
+                                                unit: product.unit,
+                                                unit_price:
+                                                  product.unit === "bottle"
+                                                    ? (bottlePrice?.toFixed(2) ?? "")
+                                                    : "",
+                                              }
+                                            : currentItem,
+                                        ),
+                                      }));
                                       setOpenProductId(null);
                                     }}
                                   >
@@ -336,10 +376,10 @@ function StockInPage() {
                                       }`}
                                     />
                                     <span className="flex-1 truncate">
-                                      {product.name} · {product.sku}
+                                      {product.name} · {product.sku} · {product.unit}
                                     </span>
                                     <span className="ml-2 shrink-0 text-xs text-muted-foreground">
-                                      {product.current_stock} in stock
+                                      {product.current_stock} {product.unit} in stock
                                     </span>
                                   </CommandItem>
                                 ))}
@@ -349,9 +389,9 @@ function StockInPage() {
                       </PopoverContent>
                     </Popover>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-3">
                     <div className="space-y-2">
-                      <Label htmlFor={`stock-in-quantity-${item.id}`}>Quantity / bottles</Label>
+                      <Label htmlFor={`stock-in-quantity-${item.id}`}>Quantity / {item.unit}</Label>
                       <Input
                         id={`stock-in-quantity-${item.id}`}
                         type="number"
@@ -363,7 +403,64 @@ function StockInPage() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor={`stock-in-price-${item.id}`}>Amount / price per unit</Label>
+                      <Label htmlFor={`stock-in-unit-${item.id}`}>Unit</Label>
+                      <Select
+                        value={item.unit}
+                        onValueChange={(unit: Unit) => {
+                          const bottlePrice =
+                            unit === "bottle" && selected
+                              ? calculateLiquorBottlePrice(
+                                  selected.cost_amount,
+                                  defaults.liquor_exchange_rate,
+                                )
+                              : null;
+                          if (unit === "bottle" && bottlePrice === null) {
+                            toast.error(
+                              "Set this product's cost and the liquor exchange rate in Settings to calculate its bottle price. You can enter a price manually.",
+                            );
+                          }
+                          setForm((current) => ({
+                            ...current,
+                            currency: unit === "bottle" ? "MMK" : current.currency,
+                            items: current.items.map((currentItem) =>
+                              currentItem.id === item.id
+                                ? {
+                                    ...currentItem,
+                                    unit,
+                                    unit_price:
+                                      unit === "bottle"
+                                        ? (bottlePrice?.toFixed(2) ?? "")
+                                        : item.unit === "bottle"
+                                          ? ""
+                                          : currentItem.unit_price,
+                                  }
+                                : currentItem,
+                            ),
+                          }));
+                        }}
+                        disabled={!selected || selected.current_stock !== 0}
+                      >
+                        <SelectTrigger id={`stock-in-unit-${item.id}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {UNITS.map((unit) => (
+                            <SelectItem key={unit} value={unit}>
+                              {unit}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {selected && selected.current_stock !== 0 ? (
+                        <p className="text-xs text-muted-foreground">
+                          Unit can only be changed when stock is zero.
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor={`stock-in-price-${item.id}`}>
+                        Amount / price per {item.unit}
+                      </Label>
                       <Input
                         id={`stock-in-price-${item.id}`}
                         type="number"
@@ -395,6 +492,7 @@ function StockInPage() {
               <Select
                 value={form.currency}
                 onValueChange={(v) => setForm({ ...form, currency: v as Currency })}
+                disabled={form.items.some((item) => item.unit === "bottle")}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -407,6 +505,11 @@ function StockInPage() {
                   ))}
                 </SelectContent>
               </Select>
+              {form.items.some((item) => item.unit === "bottle") ? (
+                <p className="text-xs text-muted-foreground">
+                  Bottle prices use the formula; all item prices in this order are in MMK.
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -546,7 +649,9 @@ function StockInPage() {
                 <TableRow key={m.id}>
                   <TableCell>{formatDate(m.movement_date)}</TableCell>
                   <TableCell className="font-medium">{m.products?.name ?? "—"}</TableCell>
-                  <TableCell className="text-right text-success">+{m.quantity}</TableCell>
+                  <TableCell className="text-right text-success">
+                    +{m.quantity} {m.unit}
+                  </TableCell>
                   <TableCell className="text-right">{money(m.unit_price, m.currency)}</TableCell>
                   <TableCell className="text-right">
                     {money(m.carry_fee, m.carry_fee_currency)}

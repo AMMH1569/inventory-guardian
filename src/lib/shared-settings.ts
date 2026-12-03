@@ -24,6 +24,7 @@ export type InventoryDefaults = {
   product_cost_currency: Currency;
   product_min_stock: number;
   product_status: "active" | "inactive";
+  liquor_exchange_rate: number | null;
 };
 
 export type BackupSettings = {
@@ -52,6 +53,7 @@ export const DEFAULT_INVENTORY_DEFAULTS: InventoryDefaults = {
   product_cost_currency: "USD",
   product_min_stock: 0,
   product_status: "active",
+  liquor_exchange_rate: null,
 };
 
 export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
@@ -143,6 +145,12 @@ export function normalizeInventoryDefaults(value: unknown): InventoryDefaults {
         ? Math.floor(raw.product_min_stock)
         : DEFAULT_INVENTORY_DEFAULTS.product_min_stock,
     product_status: raw.product_status === "inactive" ? "inactive" : "active",
+    liquor_exchange_rate:
+      typeof raw.liquor_exchange_rate === "number" &&
+      Number.isFinite(raw.liquor_exchange_rate) &&
+      raw.liquor_exchange_rate > 0
+        ? raw.liquor_exchange_rate
+        : null,
   };
 }
 

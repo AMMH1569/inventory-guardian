@@ -24,6 +24,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { Currency } from "@/lib/inventory";
 import { CURRENCIES, CURRENCY_LABELS } from "@/lib/inventory";
+import type { Unit } from "@/lib/invoice-maker/units";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 
@@ -32,6 +33,7 @@ type Product = {
   id: string;
   name: string;
   sku: string;
+  unit: Unit;
   current_stock: number;
   archived_at: string | null;
 };
@@ -204,7 +206,8 @@ export function StockMovementEditDialog({
                     .filter((product) => !product.archived_at || product.id === movement.product_id)
                     .map((product) => (
                       <SelectItem key={product.id} value={product.id}>
-                        {product.name} · {product.sku} ({product.current_stock} in stock)
+                        {product.name} · {product.sku} · {product.current_stock} {product.unit} in
+                        stock
                       </SelectItem>
                     ))}
                 </SelectContent>
@@ -239,7 +242,9 @@ export function StockMovementEditDialog({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="edit-movement-quantity">Quantity</Label>
+                <Label htmlFor="edit-movement-quantity">
+                  Quantity / {selectedProduct?.unit ?? movement.unit}
+                </Label>
                 <Input
                   id="edit-movement-quantity"
                   type="number"

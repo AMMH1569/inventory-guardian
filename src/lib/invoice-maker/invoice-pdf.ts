@@ -1,4 +1,14 @@
 import jsPDF from "jspdf";
+import {
+  DEFAULT_UNIT,
+  isUnit,
+  LEGACY_INVOICE_DEFAULT_UNIT,
+  UNITS,
+  type Unit,
+} from "@/lib/invoice-maker/units";
+
+export { DEFAULT_UNIT, isUnit, UNITS } from "@/lib/invoice-maker/units";
+export type { Unit } from "@/lib/invoice-maker/units";
 
 /* ------------------------------------------------------------------ */
 /* Currencies                                                          */
@@ -6,10 +16,7 @@ import jsPDF from "jspdf";
 
 export type Currency = "THB" | "MMK" | "USD" | "SGD";
 
-export const CURRENCIES: Record<
-  Currency,
-  { symbol: string; label: string; decimals: number }
-> = {
+export const CURRENCIES: Record<Currency, { symbol: string; label: string; decimals: number }> = {
   THB: { symbol: "฿", label: "Thai Baht", decimals: 2 },
   MMK: { symbol: "MMK", label: "Myanmar Kyat", decimals: 0 },
   USD: { symbol: "$", label: "US Dollar", decimals: 2 },
@@ -26,11 +33,8 @@ export function isCurrency(v: unknown): v is Currency {
 /* Units                                                               */
 /* ------------------------------------------------------------------ */
 
-export const UNITS = ["kg", "pcs", "box", "bottle", "item", "unit"] as const;
-export type Unit = (typeof UNITS)[number];
-export const DEFAULT_UNIT: Unit = "pcs";
-
 export type PaymentStatus = "paid" | "unpaid";
+export type InvoiceBusinessType = "cargo" | "liquor";
 
 /* ------------------------------------------------------------------ */
 /* Data model                                                          */
@@ -53,6 +57,7 @@ export type LineItem = {
 };
 
 export type Invoice = {
+  businessType?: InvoiceBusinessType;
   invoiceNumber: string;
   /** The single invoice date (YYYY-MM-DD). */
   date: string;
@@ -89,14 +94,13 @@ export function hasInventoryLines(invoice: Invoice) {
   return (invoice.items ?? []).some((i) => !!i.inventoryProductId);
 }
 
-
 /** Safe defaults for invoice data created before the new fields existed. */
 export function normalizeItem(item: LineItem): Required<Pick<LineItem, "unit">> & LineItem {
   return {
     ...item,
     unit: (UNITS as readonly string[]).includes(item.unit as string)
       ? (item.unit as Unit)
-      : DEFAULT_UNIT,
+      : LEGACY_INVOICE_DEFAULT_UNIT,
     quantity: Number(item.quantity) || 0,
     rate: Number(item.rate) || 0,
   };
@@ -146,6 +150,10 @@ export function formatQuantityWithUnit(item: LineItem) {
   return `${formatQuantity(it.quantity)} ${it.unit}`;
 }
 
+function getPageCount(height: number, pageHeight: number) {
+  return height <= pageHeight * 1.05 ? 1 : Math.ceil(height / pageHeight);
+}
+
 /* ------------------------------------------------------------------ */
 /* Calculations — single source of truth                               */
 /* ------------------------------------------------------------------ */
@@ -158,7 +166,7 @@ export function calculateLineTotal(item: LineItem, currency: Currency) {
 export function calculateSubtotal(items: LineItem[], currency: Currency) {
   return roundMoney(
     items.reduce((sum, i) => sum + calculateLineTotal(i, currency), 0),
-    currency
+    currency,
   );
 }
 
@@ -168,7 +176,7 @@ export function calculateTotalKg(items: LineItem[]) {
       .map(normalizeItem)
       .filter((i) => i.unit === "kg")
       .reduce((sum, i) => sum + i.quantity, 0),
-    3
+    3,
   );
 }
 
@@ -190,7 +198,7 @@ export function calculateGrandTotal(parts: {
 }) {
   return roundMoney(
     parts.subtotal - parts.discount + parts.tax + parts.shipping + parts.delivery,
-    parts.currency
+    parts.currency,
   );
 }
 
@@ -235,42 +243,38 @@ export async function generateInvoicePdf(node: HTMLElement, invoice: Invoice) {
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
-  const width = node.scrollWidth;
-  const height = Math.max(node.scrollHeight, Math.ceil(node.getBoundingClientRect().height));
+  const bounds = node.getBoundingClientRect();
+  const width = Math.max(node.scrollWidth, Math.ceil(bounds.width));
+  const height = Math.max(node.scrollHeight, Math.ceil(bounds.height));
   if (!width || !height) throw new Error("The invoice has no content to export.");
 
-  const pageCssHeight = (width * pageH) / pageW;
-  const pageCount = Math.max(1, Math.ceil(height / pageCssHeight));
+  const canvas = await html2canvas(node, {
+    x: 0,
+    y: 0,
+    width,
+    height,
+    scale: 1.5,
+    backgroundColor: "#ffffff",
+    useCORS: true,
+    logging: false,
+  });
 
-  for (let page = 0; page < pageCount; page++) {
-    const y = page * pageCssHeight;
-    const pageHeight = Math.min(pageCssHeight, height - y);
-    const canvas = await html2canvas(node, {
-      x: 0,
-      y,
-      width,
-      height: pageHeight,
-      scale: 1.5,
-      backgroundColor: "#ffffff",
-      useCORS: true,
-      logging: false,
-    });
-
-    try {
-      const blob = await canvasToBlob(canvas, "image/jpeg", 0.92);
-      if (page > 0) doc.addPage();
-      doc.addImage(
-        new Uint8Array(await blob.arrayBuffer()),
-        "JPEG",
-        0,
-        0,
-        pageW,
-        (pageHeight * pageW) / width
-      );
-    } finally {
-      canvas.width = 0;
-      canvas.height = 0;
-    }
+  try {
+    const blob = await canvasToBlob(canvas, "image/jpeg", 0.92);
+    const scale = Math.min(pageW / canvas.width, pageH / canvas.height);
+    const imageWidth = canvas.width * scale;
+    const imageHeight = canvas.height * scale;
+    doc.addImage(
+      new Uint8Array(await blob.arrayBuffer()),
+      "JPEG",
+      (pageW - imageWidth) / 2,
+      (pageH - imageHeight) / 2,
+      imageWidth,
+      imageHeight,
+    );
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
   }
 
   doc.save(`Invoice-${invoice.invoiceNumber || "draft"}.pdf`);
@@ -279,21 +283,22 @@ export async function generateInvoicePdf(node: HTMLElement, invoice: Invoice) {
 /** Downloads invoice PNG files directly without opening a device share sheet. */
 export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) {
   const { default: html2canvas } = await import("html2canvas-pro");
-  const width = node.scrollWidth;
-  const height = Math.max(node.scrollHeight, Math.ceil(node.getBoundingClientRect().height));
+  const bounds = node.getBoundingClientRect();
+  const width = Math.max(node.scrollWidth, Math.ceil(bounds.width));
+  const height = Math.max(node.scrollHeight, Math.ceil(bounds.height));
   if (!width || !height) throw new Error("The invoice has no content to export.");
 
   const pageCssHeight = (width * 297) / 210;
-  const pageCount = Math.max(1, Math.ceil(height / pageCssHeight));
+  const pageCount = getPageCount(height, pageCssHeight);
   const baseName = `Invoice-${invoice.invoiceNumber || "draft"}`;
   const pages: File[] = [];
 
   for (let page = 0; page < pageCount; page++) {
     const y = page * pageCssHeight;
-    const pageHeight = Math.min(pageCssHeight, height - y);
+    const pageHeight = pageCount === 1 ? height : Math.min(pageCssHeight, height - y);
     const canvas = await html2canvas(node, {
       x: 0,
-      y,
+      y: pageCount === 1 ? 0 : y,
       width,
       height: pageHeight,
       scale: 2,
@@ -329,16 +334,12 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
   return { pageCount, format: "zip" as const, action: "downloaded" as const };
 }
 
-function canvasToBlob(
-  canvas: HTMLCanvasElement,
-  type: string,
-  quality?: number
-): Promise<Blob> {
+function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       (blob) => (blob ? resolve(blob) : reject(new Error("Could not encode an invoice page."))),
       type,
-      quality
+      quality,
     );
   });
 }

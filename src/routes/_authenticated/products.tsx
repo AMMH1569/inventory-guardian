@@ -55,14 +55,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { CURRENCIES, formatDate, logAudit, type Product } from "@/lib/inventory";
+import { DEFAULT_UNIT, UNITS, type Unit } from "@/lib/invoice-maker/invoice-pdf";
 import { normalizeInventoryDefaults, useSharedSettings } from "@/lib/shared-settings";
 
 export const Route = createFileRoute("/_authenticated/products")({
   head: () => ({
     meta: [
-      { title: "Products — Inventory Management System" },
+      { title: "Products — Air Cargo and Liquor Distribution" },
       { name: "description", content: "Add, edit and archive products." },
-      { property: "og:title", content: "Products — Inventory Management System" },
+      { property: "og:title", content: "Products — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Add, edit and archive products." },
       { name: "robots", content: "noindex" },
     ],
@@ -74,6 +75,7 @@ type FormState = {
   id?: string;
   name: string;
   sku: string;
+  unit: Unit;
   image_url: string;
   min_stock: string;
   cost_amount: string;
@@ -85,6 +87,7 @@ type FormState = {
 const emptyForm: FormState = {
   name: "",
   sku: "",
+  unit: DEFAULT_UNIT,
   image_url: "",
   min_stock: "0",
   cost_amount: "",
@@ -100,6 +103,7 @@ function ProductsPage() {
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [sort, setSort] = useState("name");
+  const [unitFilter, setUnitFilter] = useState("all");
   const [form, setForm] = useState<FormState | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Product | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
@@ -118,6 +122,7 @@ function ProductsPage() {
       const payload = {
         name: values.name.trim(),
         sku: values.sku.trim(),
+        unit: values.unit,
         image_url: values.image_url.trim() || null,
         min_stock: Number(values.min_stock) || 0,
         cost_amount: values.cost_amount ? Number(values.cost_amount) : null,
@@ -188,16 +193,18 @@ function ProductsPage() {
   const rows = useMemo(() => {
     const list = (productsQuery.data ?? []).filter((p) => (showArchived ? true : !p.archived_at));
     const q = search.trim().toLowerCase();
-    const filtered = q
+    const searched = q
       ? list.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q))
       : list;
+    const filtered =
+      unitFilter === "all" ? searched : searched.filter((p) => p.unit === unitFilter);
     return [...filtered].sort((a, b) => {
       if (sort === "stock") return b.current_stock - a.current_stock;
       if (sort === "updated")
         return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
       return a.name.localeCompare(b.name);
     });
-  }, [productsQuery.data, search, showArchived, sort]);
+  }, [productsQuery.data, search, showArchived, sort, unitFilter]);
 
   return (
     <>
@@ -244,6 +251,22 @@ function ProductsPage() {
           </div>
         </div>
         <div>
+          <Label className="mb-1.5 block text-xs">Unit</Label>
+          <Select value={unitFilter} onValueChange={setUnitFilter}>
+            <SelectTrigger className="w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All units</SelectItem>
+              {UNITS.map((unit) => (
+                <SelectItem key={unit} value={unit}>
+                  {unit}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
           <Label className="mb-1.5 block text-xs">Sort by</Label>
           <Select value={sort} onValueChange={setSort}>
             <SelectTrigger className="w-44">
@@ -267,6 +290,7 @@ function ProductsPage() {
             <TableRow>
               <TableHead>Product</TableHead>
               <TableHead>SKU</TableHead>
+              <TableHead>Unit</TableHead>
               <TableHead className="text-right">Stock</TableHead>
               <TableHead className="text-right">Min</TableHead>
               <TableHead>Status</TableHead>
@@ -285,6 +309,7 @@ function ProductsPage() {
                 </TableCell>
 
                 <TableCell className="text-muted-foreground">{p.sku}</TableCell>
+                <TableCell>{p.unit}</TableCell>
                 <TableCell className="text-right font-medium">{p.current_stock}</TableCell>
                 <TableCell className="text-right text-muted-foreground">{p.min_stock}</TableCell>
                 <TableCell>
@@ -309,6 +334,7 @@ function ProductsPage() {
                           id: p.id,
                           name: p.name,
                           sku: p.sku,
+                          unit: p.unit,
                           image_url: p.image_url ?? "",
                           min_stock: String(p.min_stock),
                           cost_amount: p.cost_amount ? String(p.cost_amount) : "",
@@ -347,7 +373,7 @@ function ProductsPage() {
             ))}
             {rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
                   No products found.
                 </TableCell>
               </TableRow>
@@ -388,6 +414,27 @@ function ProductsPage() {
                     value={form.sku}
                     onChange={(e) => setForm({ ...form, sku: e.target.value })}
                   />
+                </div>
+                <div className="space-y-2">
+                  <Label>Unit used for stock and invoices</Label>
+                  <Select
+                    value={form.unit}
+                    onValueChange={(unit: Unit) => setForm({ ...form, unit })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {UNITS.map((unit) => (
+                        <SelectItem key={unit} value={unit}>
+                          {unit}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Stock In and Stock Out use this product unit automatically.
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label>Minimum stock level</Label>

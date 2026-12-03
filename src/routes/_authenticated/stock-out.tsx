@@ -11,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Command,
   CommandEmpty,
@@ -49,17 +48,19 @@ import {
 import { CURRENCIES, CURRENCY_LABELS, formatDate, money, type Currency } from "@/lib/inventory";
 import { StockMovementEditDialog } from "@/components/stock-movement-edit-dialog";
 import { normalizeInventoryDefaults, useSharedSettings } from "@/lib/shared-settings";
+import { calculateLiquorBottlePrice } from "@/lib/liquor-pricing";
 import { getCurrentStaffCode } from "@/lib/staff-code";
+import { DEFAULT_UNIT, isUnit, UNITS, type Unit } from "@/lib/invoice-maker/units";
 
 export const Route = createFileRoute("/_authenticated/stock-out")({
   head: () => ({
     meta: [
-      { title: "Stock Out — Inventory Management System" },
+      { title: "Stock Out — Air Cargo and Liquor Distribution" },
       {
         name: "description",
         content: "Record outgoing inventory to shops with price and paid or unpaid status.",
       },
-      { property: "og:title", content: "Stock Out — Inventory Management System" },
+      { property: "og:title", content: "Stock Out — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Record outgoing inventory to shops." },
       { name: "robots", content: "noindex" },
     ],
@@ -72,7 +73,7 @@ const newStockOutItem = (id: string = crypto.randomUUID()) => ({
   product_id: "",
   quantity: "1",
   unit_price: "",
-  allow_negative: false,
+  unit: DEFAULT_UNIT,
 });
 
 const empty = {
@@ -117,7 +118,7 @@ function StockOutPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
-        .select("id, name, sku, current_stock, archived_at")
+        .select("id, name, sku, unit, current_stock, cost_amount, archived_at")
         .order("name");
       if (error) throw error;
       return data;
@@ -167,8 +168,11 @@ function StockOutPage() {
       if (!form.shop_id && !form.customer_name.trim())
         throw new Error("Choose a shop or enter a customer name");
       if (form.items.length === 0) throw new Error("Add at least one product");
+      if (form.items.some((item) => item.unit === "bottle") && form.currency !== "MMK")
+        throw new Error("Liquor bottle prices are calculated in MMK. Set the order currency to MMK.");
       for (const [index, item] of form.items.entries()) {
         if (!item.product_id) throw new Error(`Choose a product for item ${index + 1}`);
+        if (!isUnit(item.unit)) throw new Error(`Choose a valid unit for item ${index + 1}`);
         const quantity = Number(item.quantity);
         if (!Number.isInteger(quantity) || quantity <= 0)
           throw new Error(`Quantity for item ${index + 1} must be a whole number above zero`);
@@ -178,7 +182,8 @@ function StockOutPage() {
           product_id: item.product_id,
           quantity: Number(item.quantity),
           unit_price: item.unit_price ? Number(item.unit_price) : null,
-          allow_negative: item.allow_negative,
+          unit: item.unit,
+          allow_negative: true,
         })),
         _currency: form.currency,
         _shop_id: form.shop_id || null,
@@ -397,8 +402,10 @@ function StockOutPage() {
               const selected = (products.data ?? []).find(
                 (product) => product.id === item.product_id,
               );
-              const shortfall =
-                selected !== undefined && Number(item.quantity) > selected.current_stock;
+              const projectedStock =
+                selected === undefined
+                  ? null
+                  : selected.current_stock - (Number(item.quantity) || 0);
               return (
                 <div key={item.id} className="space-y-3 rounded-md border border-border p-3">
                   <div className="flex items-center justify-between">
@@ -426,7 +433,42 @@ function StockOutPage() {
                     <Label htmlFor={`stock-out-product-${item.id}`}>Product / item</Label>
                     <Select
                       value={item.product_id}
-                      onValueChange={(value) => updateItem(item.id, { product_id: value })}
+                      onValueChange={(value) => {
+                        const product = (products.data ?? []).find((entry) => entry.id === value);
+                        if (!product || !isUnit(product.unit)) {
+                          toast.error("This product has an unsupported unit");
+                          return;
+                        }
+                        const bottlePrice =
+                          product.unit === "bottle"
+                            ? calculateLiquorBottlePrice(
+                                product.cost_amount,
+                                defaults.liquor_exchange_rate,
+                              )
+                            : null;
+                        if (product.unit === "bottle" && bottlePrice === null) {
+                          toast.error(
+                            "Set this product's cost and the liquor exchange rate in Settings to calculate its bottle price. You can enter a price manually.",
+                          );
+                        }
+                        setForm((current) => ({
+                          ...current,
+                          currency: product.unit === "bottle" ? "MMK" : current.currency,
+                          items: current.items.map((currentItem) =>
+                            currentItem.id === item.id
+                              ? {
+                                  ...currentItem,
+                                  product_id: value,
+                                  unit: product.unit,
+                                  unit_price:
+                                    product.unit === "bottle"
+                                      ? (bottlePrice?.toFixed(2) ?? "")
+                                      : "",
+                                }
+                              : currentItem,
+                          ),
+                        }));
+                      }}
                     >
                       <SelectTrigger id={`stock-out-product-${item.id}`}>
                         <SelectValue placeholder="Choose a product" />
@@ -441,15 +483,23 @@ function StockOutPage() {
                           )
                           .map((product) => (
                             <SelectItem key={product.id} value={product.id}>
-                              {product.name} · {product.sku} ({product.current_stock} in stock)
+                              {product.name} · {product.sku} · {product.current_stock}{" "}
+                              {product.unit} in stock
                             </SelectItem>
                           ))}
                       </SelectContent>
                     </Select>
+                    {form.items.some((item) => item.unit === "bottle") ? (
+                      <p className="text-xs text-muted-foreground">
+                        Bottle prices use the formula; all item prices in this order are in MMK.
+                      </p>
+                    ) : null}
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-3">
                     <div className="space-y-2">
-                      <Label htmlFor={`stock-out-quantity-${item.id}`}>Quantity</Label>
+                      <Label htmlFor={`stock-out-quantity-${item.id}`}>
+                        Quantity / {item.unit}
+                      </Label>
                       <Input
                         id={`stock-out-quantity-${item.id}`}
                         type="number"
@@ -460,7 +510,62 @@ function StockOutPage() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor={`stock-out-price-${item.id}`}>Price per unit</Label>
+                      <Label htmlFor={`stock-out-unit-${item.id}`}>Unit</Label>
+                      <Select
+                        value={item.unit}
+                        onValueChange={(unit: Unit) => {
+                          const bottlePrice =
+                            unit === "bottle" && selected
+                              ? calculateLiquorBottlePrice(
+                                  selected.cost_amount,
+                                  defaults.liquor_exchange_rate,
+                                )
+                              : null;
+                          if (unit === "bottle" && bottlePrice === null) {
+                            toast.error(
+                              "Set this product's cost and the liquor exchange rate in Settings to calculate its bottle price. You can enter a price manually.",
+                            );
+                          }
+                          setForm((current) => ({
+                            ...current,
+                            currency: unit === "bottle" ? "MMK" : current.currency,
+                            items: current.items.map((currentItem) =>
+                              currentItem.id === item.id
+                                ? {
+                                    ...currentItem,
+                                    unit,
+                                    unit_price:
+                                      unit === "bottle"
+                                        ? (bottlePrice?.toFixed(2) ?? "")
+                                        : item.unit === "bottle"
+                                          ? ""
+                                          : currentItem.unit_price,
+                                  }
+                                : currentItem,
+                            ),
+                          }));
+                        }}
+                        disabled={!selected || selected.current_stock !== 0}
+                      >
+                        <SelectTrigger id={`stock-out-unit-${item.id}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {UNITS.map((unit) => (
+                            <SelectItem key={unit} value={unit}>
+                              {unit}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {selected && selected.current_stock !== 0 ? (
+                        <p className="text-xs text-muted-foreground">
+                          Unit can only be changed when stock is zero.
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor={`stock-out-price-${item.id}`}>Price per {item.unit}</Label>
                       <Input
                         id={`stock-out-price-${item.id}`}
                         type="number"
@@ -473,20 +578,11 @@ function StockOutPage() {
                       />
                     </div>
                   </div>
-                  {shortfall && (
-                    <label className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm">
-                      <Checkbox
-                        checked={item.allow_negative}
-                        onCheckedChange={(checked) =>
-                          updateItem(item.id, { allow_negative: checked === true })
-                        }
-                        className="mt-0.5"
-                      />
-                      <span>
-                        This is more than the {selected.current_stock} currently in stock. Tick to
-                        allow the stock level to go negative — this is recorded in the history.
-                      </span>
-                    </label>
+                  {selected && projectedStock !== null && projectedStock < 0 && (
+                    <p className="rounded-md bg-destructive/10 p-3 text-sm">
+                      This stock-out will leave {selected.name} at {projectedStock} {item.unit}.
+                      Negative stock is recorded and future stock-in will add to this balance.
+                    </p>
                   )}
                 </div>
               );
@@ -508,6 +604,7 @@ function StockOutPage() {
               <Select
                 value={form.currency}
                 onValueChange={(v) => setForm({ ...form, currency: v as Currency })}
+                disabled={form.items.some((item) => item.unit === "bottle")}
               >
                 <SelectTrigger id="stock-out-currency">
                   <SelectValue />
@@ -585,7 +682,9 @@ function StockOutPage() {
                   <TableCell>{formatDate(m.movement_date)}</TableCell>
                   <TableCell>{m.shops?.name ?? m.customer_name ?? "—"}</TableCell>
                   <TableCell className="font-medium">{m.products?.name ?? "—"}</TableCell>
-                  <TableCell className="text-right">−{m.quantity}</TableCell>
+                  <TableCell className="text-right">
+                    −{m.quantity} {m.unit}
+                  </TableCell>
                   <TableCell className="text-right">{money(m.unit_price, m.currency)}</TableCell>
                   <TableCell>
                     <Badge variant={m.payment_status === "PAID" ? "default" : "destructive"}>

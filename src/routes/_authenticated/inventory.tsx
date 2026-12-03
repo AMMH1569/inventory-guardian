@@ -16,15 +16,26 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { downloadBlob, formatDate, toCsv } from "@/lib/inventory";
+import { UNITS } from "@/lib/invoice-maker/invoice-pdf";
 
 export const Route = createFileRoute("/_authenticated/inventory")({
   head: () => ({
     meta: [
-      { title: "Inventory — Inventory Management System" },
-      { name: "description", content: "Current stock levels with search, filters and low-stock alerts." },
-      { property: "og:title", content: "Inventory — Inventory Management System" },
+      { title: "Inventory — Air Cargo and Liquor Distribution" },
+      {
+        name: "description",
+        content: "Current stock levels with search, filters and low-stock alerts.",
+      },
+      { property: "og:title", content: "Inventory — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Current stock levels with search and filters." },
       { name: "robots", content: "noindex" },
     ],
@@ -38,6 +49,7 @@ function InventoryPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [category, setCategory] = useState("all");
+  const [unit, setUnit] = useState("all");
   const [sort, setSort] = useState("name");
   const [page, setPage] = useState(1);
 
@@ -52,19 +64,23 @@ function InventoryPage() {
           .order("name"),
         supabase
           .from("stock_movements")
-          .select("product_id, direction, quantity, movement_date, created_at")
+          .select("product_id, direction, quantity, unit, movement_date, created_at")
           .is("deleted_at", null)
           .order("created_at", { ascending: false })
           .limit(1000),
       ]);
       if (products.error) throw products.error;
       if (lastMoves.error) throw lastMoves.error;
-      const latest = new Map<string, { direction: string; quantity: number; date: string }>();
+      const latest = new Map<
+        string,
+        { direction: string; quantity: number; unit: string; date: string }
+      >();
       for (const m of lastMoves.data ?? []) {
         if (!latest.has(m.product_id)) {
           latest.set(m.product_id, {
             direction: m.direction,
             quantity: m.quantity,
+            unit: m.unit,
             date: m.movement_date,
           });
         }
@@ -89,6 +105,7 @@ function InventoryPage() {
         (p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q),
       );
     if (category !== "all") list = list.filter((p) => p.categories?.name === category);
+    if (unit !== "all") list = list.filter((p) => p.unit === unit);
     if (status === "low")
       list = list.filter((p) => p.current_stock > 0 && p.current_stock <= p.min_stock);
     if (status === "out") list = list.filter((p) => p.current_stock <= 0);
@@ -100,7 +117,7 @@ function InventoryPage() {
         return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
       return a.name.localeCompare(b.name);
     });
-  }, [data, search, status, category, sort]);
+  }, [data, search, status, category, unit, sort]);
 
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -113,6 +130,7 @@ function InventoryPage() {
           sku: p.sku,
           category: p.categories?.name ?? "",
           brand: p.brands?.name ?? "",
+          unit: p.unit,
           current_stock: p.current_stock,
           min_stock: p.min_stock,
           updated_at: p.updated_at,
@@ -150,6 +168,28 @@ function InventoryPage() {
               }}
             />
           </div>
+        </div>
+        <div>
+          <Label className="mb-1.5 block text-xs">Unit</Label>
+          <Select
+            value={unit}
+            onValueChange={(value) => {
+              setUnit(value);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All units</SelectItem>
+              {UNITS.map((value) => (
+                <SelectItem key={value} value={value}>
+                  {value}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div>
           <Label className="mb-1.5 block text-xs">Stock status</Label>
@@ -211,6 +251,7 @@ function InventoryPage() {
               <TableHead>SKU</TableHead>
               <TableHead>Category</TableHead>
               <TableHead>Brand</TableHead>
+              <TableHead>Unit</TableHead>
               <TableHead className="text-right">Quantity</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Last movement</TableHead>
@@ -220,7 +261,7 @@ function InventoryPage() {
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
                   Loading…
                 </TableCell>
               </TableRow>
@@ -234,6 +275,7 @@ function InventoryPage() {
                   <TableCell className="text-muted-foreground">{p.sku}</TableCell>
                   <TableCell>{p.categories?.name ?? "—"}</TableCell>
                   <TableCell>{p.brands?.name ?? "—"}</TableCell>
+                  <TableCell>{p.unit}</TableCell>
                   <TableCell className="text-right font-semibold">{p.current_stock}</TableCell>
                   <TableCell>
                     {p.current_stock <= 0 ? (
@@ -245,15 +287,19 @@ function InventoryPage() {
                     )}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {last ? `${last.direction} ${last.quantity} · ${formatDate(last.date)}` : "—"}
+                    {last
+                      ? `${last.direction} ${last.quantity} ${last.unit} · ${formatDate(last.date)}`
+                      : "—"}
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{formatDate(p.updated_at)}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatDate(p.updated_at)}
+                  </TableCell>
                 </TableRow>
               );
             })}
             {!isLoading && current.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
                   No products match these filters.
                 </TableCell>
               </TableRow>

@@ -1,5 +1,6 @@
 import { createHmac } from "crypto";
 import { getRequest } from "@tanstack/react-start/server";
+import { isUnit, type Unit } from "@/lib/invoice-maker/units";
 
 /**
  * Server-only Inventory API client.
@@ -20,6 +21,7 @@ export type InventoryProduct = {
   id: string;
   name: string;
   sku: string;
+  unit: Unit;
   current_stock: number;
   cost_amount: number;
   cost_currency: string;
@@ -28,8 +30,7 @@ export type InventoryProduct = {
 };
 
 export type InventoryResult<T> =
-  | ({ ok: true } & T)
-  | { ok: false; code: string; error: string; status: number };
+  ({ ok: true } & T) | { ok: false; code: string; error: string; status: number };
 
 function fail(code: string, error: string, status = 500) {
   return { ok: false as const, code, error, status };
@@ -38,8 +39,8 @@ function fail(code: string, error: string, status = 500) {
 async function signedRequest(
   path: string,
   method: "GET" | "POST",
-  body?: unknown
-): Promise<{ status: number; json: any } | { networkError: string }> {
+  body?: unknown,
+): Promise<{ status: number; json: unknown } | { networkError: string }> {
   const key = process.env["INVENTORY_API_KEY"];
   if (!key) throw new Error("MISSING_KEY");
 
@@ -60,7 +61,7 @@ async function signedRequest(
       headers,
       ...(method === "POST" ? { body: rawBody } : {}),
     });
-    let json: any = null;
+    let json: unknown = null;
     try {
       json = await res.json();
     } catch {
@@ -73,13 +74,13 @@ async function signedRequest(
 }
 
 function handleCommon(
-  r: Awaited<ReturnType<typeof signedRequest>>
+  r: Awaited<ReturnType<typeof signedRequest>>,
 ): { ok: false; code: string; error: string; status: number } | null {
   if ("networkError" in r) {
     return fail(
       "INVENTORY_UNAVAILABLE",
       "Could not reach the inventory system. Please try again.",
-      503
+      503,
     );
   }
   if (r.status === 401 || r.status === 403) {
@@ -89,30 +90,57 @@ function handleCommon(
   return null;
 }
 
-export async function fetchProducts(): Promise<
-  InventoryResult<{ products: InventoryProduct[] }>
-> {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function responseFailure(
+  json: unknown,
+  fallbackCode: string,
+  fallbackError: string,
+  status: number,
+) {
+  const response = isRecord(json) ? json : {};
+  return fail(
+    typeof response["code"] === "string" ? response["code"] : fallbackCode,
+    typeof response["error"] === "string" ? response["error"] : fallbackError,
+    status,
+  );
+}
+
+export async function fetchProducts(): Promise<InventoryResult<{ products: InventoryProduct[] }>> {
   const r = await signedRequest("/api/public/inventory/products", "GET");
   const common = handleCommon(r);
   if (common) return common;
-  const res = r as { status: number; json: any };
-  if (!res.json?.ok) {
-    return fail(
-      res.json?.code ?? "PRODUCTS_FAILED",
-      res.json?.error ?? "Could not load inventory products.",
-      res.status
+  const res = r as { status: number; json: unknown };
+  if (!isRecord(res.json) || res.json["ok"] !== true) {
+    return responseFailure(
+      res.json,
+      "PRODUCTS_FAILED",
+      "Could not load inventory products.",
+      res.status,
     );
   }
-  const products: InventoryProduct[] = (res.json.products ?? []).map((p: any) => ({
-    id: String(p.id),
-    name: String(p.name ?? ""),
-    sku: String(p.sku ?? ""),
-    current_stock: Number(p.current_stock) || 0,
-    cost_amount: Number(p.cost_amount) || 0,
-    cost_currency: String(p.cost_currency ?? ""),
-    category_id: p.category_id ? String(p.category_id) : null,
-    category_name: p.category_name ? String(p.category_name) : null,
-  }));
+  if (!Array.isArray(res.json["products"])) {
+    throw new Error("Inventory product response has an invalid products list");
+  }
+  const products: InventoryProduct[] = res.json["products"].map((value: unknown) => {
+    if (!isRecord(value)) throw new Error("Inventory product response contains an invalid product");
+    const p = value;
+    const unit = p["unit"];
+    if (!isUnit(unit)) throw new Error(`Inventory product ${String(p["id"])} has an invalid unit`);
+    return {
+      id: String(p["id"]),
+      name: String(p["name"] ?? ""),
+      sku: String(p["sku"] ?? ""),
+      unit,
+      current_stock: Number(p["current_stock"]) || 0,
+      cost_amount: Number(p["cost_amount"]) || 0,
+      cost_currency: String(p["cost_currency"] ?? ""),
+      category_id: p["category_id"] ? String(p["category_id"]) : null,
+      category_name: p["category_name"] ? String(p["category_name"]) : null,
+    };
+  });
   return { ok: true, products };
 }
 
@@ -131,34 +159,26 @@ export async function deductStock(payload: {
   const r = await signedRequest("/api/public/inventory/deduct", "POST", payload);
   const common = handleCommon(r);
   if (common) return common;
-  const res = r as { status: number; json: any };
-  if (!res.json?.ok) {
-    return fail(
-      res.json?.code ?? "DEDUCT_FAILED",
-      res.json?.error ?? "Inventory deduction failed.",
-      res.status
-    );
+  const res = r as { status: number; json: unknown };
+  if (!isRecord(res.json) || res.json["ok"] !== true) {
+    return responseFailure(res.json, "DEDUCT_FAILED", "Inventory deduction failed.", res.status);
   }
-  return { ok: true, idempotent: Boolean(res.json.idempotent) };
+  return { ok: true, idempotent: Boolean(res.json["idempotent"]) };
 }
 
 export async function reverseStock(
-  invoice_reference: string
+  invoice_reference: string,
 ): Promise<InventoryResult<{ idempotent?: boolean; total_quantity?: number }>> {
   const r = await signedRequest("/api/public/inventory/reverse", "POST", { invoice_reference });
   const common = handleCommon(r);
   if (common) return common;
-  const res = r as { status: number; json: any };
-  if (!res.json?.ok) {
-    return fail(
-      res.json?.code ?? "REVERSE_FAILED",
-      res.json?.error ?? "Inventory reversal failed.",
-      res.status
-    );
+  const res = r as { status: number; json: unknown };
+  if (!isRecord(res.json) || res.json["ok"] !== true) {
+    return responseFailure(res.json, "REVERSE_FAILED", "Inventory reversal failed.", res.status);
   }
   return {
     ok: true,
-    idempotent: Boolean(res.json.idempotent),
-    total_quantity: Number(res.json.total_quantity) || 0,
+    idempotent: Boolean(res.json["idempotent"]),
+    total_quantity: Number(res.json["total_quantity"]) || 0,
   };
 }

@@ -35,9 +35,9 @@ import { formatDate, logAudit, money, type Shop } from "@/lib/inventory";
 export const Route = createFileRoute("/_authenticated/shops")({
   head: () => ({
     meta: [
-      { title: "Shops — Inventory Management System" },
+      { title: "Shops — Air Cargo and Liquor Distribution" },
       { name: "description", content: "Manage shops and review the stock sent to each one." },
-      { property: "og:title", content: "Shops — Inventory Management System" },
+      { property: "og:title", content: "Shops — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Manage shops and their outgoing stock history." },
       { name: "robots", content: "noindex" },
     ],

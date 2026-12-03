@@ -19,6 +19,7 @@ import { Route as AuthenticatedDashboardRouteImport } from './routes/_authentica
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated/history'
 import { Route as AuthenticatedInventoryRouteImport } from './routes/_authenticated/inventory'
 import { Route as AuthenticatedInvoiceMakerRouteImport } from './routes/_authenticated/invoice-maker'
+import { Route as AuthenticatedLiquorInvoiceMakerRouteImport } from './routes/_authenticated/liquor-invoice-maker'
 import { Route as AuthenticatedProductsRouteImport } from './routes/_authenticated/products'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedShopsRouteImport } from './routes/_authenticated/shops'
@@ -78,6 +79,12 @@ const AuthenticatedInvoiceMakerRoute =
   AuthenticatedInvoiceMakerRouteImport.update({
     id: '/invoice-maker',
     path: '/invoice-maker',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedLiquorInvoiceMakerRoute =
+  AuthenticatedLiquorInvoiceMakerRouteImport.update({
+    id: '/liquor-invoice-maker',
+    path: '/liquor-invoice-maker',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedProductsRoute = AuthenticatedProductsRouteImport.update({
@@ -146,6 +153,7 @@ export interface FileRoutesByFullPath {
   '/history': typeof AuthenticatedHistoryRoute
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoice-maker': typeof AuthenticatedInvoiceMakerRoute
+  '/liquor-invoice-maker': typeof AuthenticatedLiquorInvoiceMakerRoute
   '/products': typeof AuthenticatedProductsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shops': typeof AuthenticatedShopsRoute
@@ -167,6 +175,7 @@ export interface FileRoutesByTo {
   '/history': typeof AuthenticatedHistoryRoute
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoice-maker': typeof AuthenticatedInvoiceMakerRoute
+  '/liquor-invoice-maker': typeof AuthenticatedLiquorInvoiceMakerRoute
   '/products': typeof AuthenticatedProductsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shops': typeof AuthenticatedShopsRoute
@@ -190,6 +199,7 @@ export interface FileRoutesById {
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
   '/_authenticated/inventory': typeof AuthenticatedInventoryRoute
   '/_authenticated/invoice-maker': typeof AuthenticatedInvoiceMakerRoute
+  '/_authenticated/liquor-invoice-maker': typeof AuthenticatedLiquorInvoiceMakerRoute
   '/_authenticated/products': typeof AuthenticatedProductsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/shops': typeof AuthenticatedShopsRoute
@@ -213,6 +223,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/inventory'
     | '/invoice-maker'
+    | '/liquor-invoice-maker'
     | '/products'
     | '/settings'
     | '/shops'
@@ -234,6 +245,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/inventory'
     | '/invoice-maker'
+    | '/liquor-invoice-maker'
     | '/products'
     | '/settings'
     | '/shops'
@@ -256,6 +268,7 @@ export interface FileRouteTypes {
     | '/_authenticated/history'
     | '/_authenticated/inventory'
     | '/_authenticated/invoice-maker'
+    | '/_authenticated/liquor-invoice-maker'
     | '/_authenticated/products'
     | '/_authenticated/settings'
     | '/_authenticated/shops'
@@ -350,6 +363,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedInvoiceMakerRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/liquor-invoice-maker': {
+      id: '/_authenticated/liquor-invoice-maker'
+      path: '/liquor-invoice-maker'
+      fullPath: '/liquor-invoice-maker'
+      preLoaderRoute: typeof AuthenticatedLiquorInvoiceMakerRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/products': {
       id: '/_authenticated/products'
       path: '/products'
@@ -431,6 +451,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
   AuthenticatedInventoryRoute: typeof AuthenticatedInventoryRoute
   AuthenticatedInvoiceMakerRoute: typeof AuthenticatedInvoiceMakerRoute
+  AuthenticatedLiquorInvoiceMakerRoute: typeof AuthenticatedLiquorInvoiceMakerRoute
   AuthenticatedProductsRoute: typeof AuthenticatedProductsRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedShopsRoute: typeof AuthenticatedShopsRoute
@@ -447,6 +468,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
   AuthenticatedInventoryRoute: AuthenticatedInventoryRoute,
   AuthenticatedInvoiceMakerRoute: AuthenticatedInvoiceMakerRoute,
+  AuthenticatedLiquorInvoiceMakerRoute: AuthenticatedLiquorInvoiceMakerRoute,
   AuthenticatedProductsRoute: AuthenticatedProductsRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedShopsRoute: AuthenticatedShopsRoute,

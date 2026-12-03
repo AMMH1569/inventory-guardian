@@ -4,9 +4,9 @@ import { RefManagerPage } from "@/components/ref-manager";
 export const Route = createFileRoute("/_authenticated/categories")({
   head: () => ({
     meta: [
-      { title: "Categories — Inventory Management System" },
+      { title: "Categories — Air Cargo and Liquor Distribution" },
       { name: "description", content: "Create, rename and delete product categories." },
-      { property: "og:title", content: "Categories — Inventory Management System" },
+      { property: "og:title", content: "Categories — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Manage the categories used to group products." },
       { name: "robots", content: "noindex" },
     ],

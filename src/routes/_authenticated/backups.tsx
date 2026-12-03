@@ -57,12 +57,12 @@ export const Route = createFileRoute("/_authenticated/backups")({
   },
   head: () => ({
     meta: [
-      { title: "Backups & Recovery — Inventory Management System" },
+      { title: "Backups & Recovery — Air Cargo and Liquor Distribution" },
       {
         name: "description",
         content: "Create and download protected backups, review backup history and restore data.",
       },
-      { property: "og:title", content: "Backups & Recovery — Inventory Management System" },
+      { property: "og:title", content: "Backups & Recovery — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Protected backups and recovery points." },
       { name: "robots", content: "noindex" },
     ],

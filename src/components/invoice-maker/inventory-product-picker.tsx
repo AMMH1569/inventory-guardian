@@ -11,11 +11,13 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { listInventoryProducts } from "@/lib/invoice-maker/inventory.functions";
+import type { Unit } from "@/lib/invoice-maker/units";
 
 export type InventoryProduct = {
   id: string;
   name: string;
   sku: string;
+  unit: Unit;
   current_stock: number;
   cost_amount: number;
   cost_currency: string;
@@ -189,7 +191,7 @@ export function InventoryProductPicker({
                       <span className="flex-1 truncate">{p.name}</span>
                       <span className="ml-2 shrink-0 text-[10px] text-muted-foreground">
                         {p.category_name ? `${p.category_name} · ` : ""}
-                        {p.sku} · {p.current_stock} in stock
+                        {p.sku} · {p.unit} · {p.current_stock} in stock
                       </span>
                     </CommandItem>
                   ))}

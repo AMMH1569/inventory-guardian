@@ -15,13 +15,13 @@ import { Label } from "@/components/ui/label";
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: "Admin Sign In — Inventory Management System" },
+      { title: "Admin Sign In — Air Cargo and Liquor Distribution" },
       {
         name: "description",
         content:
           "Secure sign-in for inventory administrators. Manage stock in, stock out, shops and protected backups.",
       },
-      { property: "og:title", content: "Admin Sign In — Inventory Management System" },
+      { property: "og:title", content: "Admin Sign In — Air Cargo and Liquor Distribution" },
       {
         property: "og:description",
         content: "Secure sign-in for inventory administrators.",
@@ -199,7 +199,7 @@ function AuthPage() {
             <Boxes className="size-6" />
           </span>
           <div>
-            <h1 className="text-lg font-semibold">Inventory Management System</h1>
+            <h1 className="text-lg font-semibold">Air Cargo and Liquor Distribution</h1>
             <p className="text-sm text-muted-foreground">Admin & Staff access</p>
           </div>
         </div>

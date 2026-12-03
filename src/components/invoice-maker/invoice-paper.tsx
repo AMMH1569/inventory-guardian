@@ -6,7 +6,7 @@ import {
   normalizeInvoice,
   type Invoice,
 } from "@/lib/invoice-maker/invoice-pdf";
-import type { InvoiceSettings } from "@/lib/invoice-maker/invoice-settings";
+import { INVOICE_BRAND_BLUE, type InvoiceSettings } from "@/lib/invoice-maker/invoice-settings";
 
 export const PAPER_W = 800;
 export const PAPER_H = Math.round(PAPER_W * 1.414);
@@ -35,7 +35,7 @@ type Props = {
  */
 export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePaper(
   { invoice: raw, settings, mode = "preview" },
-  ref
+  ref,
 ) {
   const invoice = normalizeInvoice(raw);
   const totals = computeTotals(invoice);
@@ -61,13 +61,27 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       style={{
         width: PAPER_W,
         minHeight: PAPER_H,
+        border: `6px solid ${INVOICE_BRAND_BLUE}`,
+        boxSizing: "border-box",
+        padding: 64,
+        display: "flex",
+        flexDirection: "column",
         fontSize: settings.invoiceFontSize,
         fontFamily: `"${settings.englishFont}", "${settings.myanmarFont}", "Noto Sans Myanmar", ui-sans-serif, sans-serif`,
       }}
     >
       {/* Header */}
-      <div className="invoice-paper-header mb-12 flex items-start justify-between gap-8">
-        <div className="flex min-w-0 gap-5">
+      <div
+        className="invoice-paper-header mb-12 flex items-start justify-between gap-8"
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: 32,
+          marginBottom: 48,
+        }}
+      >
+        <div className="flex min-w-0 gap-5" style={{ display: "flex", minWidth: 0, gap: 20 }}>
           {invoice.logoUrl ? (
             <img
               src={invoice.logoUrl}
@@ -99,7 +113,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
             )}
           </div>
         </div>
-        <div className="shrink-0 text-right">
+        <div className="shrink-0 text-right" style={{ flexShrink: 0, textAlign: "right" }}>
           <h2 className="py-1 font-serif text-5xl font-semibold leading-none">Invoice</h2>
           <div className="mt-2 space-y-1">
             <p className="text-xs text-slate-500">Number</p>
@@ -115,6 +129,12 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           >
             {paid ? "Paid" : "Unpaid"}
           </span>
+          <p className="mt-2 text-xs text-slate-500">
+            Made for:{" "}
+            <span className="font-semibold capitalize text-slate-700">
+              {invoice.businessType ?? "unspecified"}
+            </span>
+          </p>
           {invoice.staffCode ? (
             <p className="mt-2 text-xs text-slate-500">
               Made by: <span className="font-semibold text-slate-700">{invoice.staffCode}</span>
@@ -124,12 +144,24 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       </div>
 
       {/* Metadata grid */}
-      <div className="invoice-paper-metadata mb-12 grid grid-cols-3 gap-8 border-y border-slate-200 py-8">
-        <div className="col-span-2 min-w-0">
+      <div
+        className="invoice-paper-metadata mb-12 grid grid-cols-3 gap-8 border-y border-slate-200 py-8"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "2fr 1fr",
+          gap: 32,
+          marginBottom: 48,
+          paddingTop: 32,
+          paddingBottom: 32,
+        }}
+      >
+        <div className="col-span-2 min-w-0" style={{ gridColumn: "span 2 / span 2", minWidth: 0 }}>
           <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
             Bill To
           </p>
-          <p className="break-words py-0.5 font-semibold leading-normal">{invoice.toName || "Client"}</p>
+          <p className="break-words py-0.5 font-semibold leading-normal">
+            {invoice.toName || "Client"}
+          </p>
           {invoice.toDetails && (
             <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-slate-500">
               {invoice.toDetails}
@@ -145,31 +177,57 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       </div>
 
       {/* Line items */}
-      <div className={mode === "preview" ? "flex-1" : "flex-none"}>
-        <table className="w-full table-fixed text-left">
+      <div
+        className={mode === "preview" ? "flex-1" : "flex-none"}
+        style={{ flex: mode === "preview" ? "1 1 0%" : "0 0 auto" }}
+      >
+        <table
+          className="w-full table-fixed text-left"
+          style={{ width: "100%", tableLayout: "fixed" }}
+        >
           <thead>
             <tr className="text-[11px] font-bold uppercase tracking-widest text-slate-500">
-              <th className="pb-3">Description</th>
-              <th className="w-28 pb-3 text-center">Qty</th>
-              <th className="w-28 pb-3 text-right">Rate</th>
-              <th className="w-32 pb-3 text-right">Amount</th>
+              <th className="pb-3" style={{ textAlign: "left" }}>
+                Description
+              </th>
+              <th className="w-28 pb-3 text-center" style={{ width: 112, textAlign: "center" }}>
+                Qty
+              </th>
+              <th className="w-28 pb-3 text-right" style={{ width: 112, textAlign: "right" }}>
+                Rate
+              </th>
+              <th className="w-32 pb-3 text-right" style={{ width: 128, textAlign: "right" }}>
+                Amount
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
             {invoice.items.map((it) => (
               <tr key={it.id} className="invoice-paper-row break-inside-avoid">
-                <td className="py-4 pr-4 align-top">
-                  <p className="whitespace-pre-line break-words font-medium leading-relaxed">
+                <td className="py-4 pr-4 align-top" style={{ padding: 16, verticalAlign: "top" }}>
+                  <p
+                    className="whitespace-pre-line break-words font-medium leading-relaxed"
+                    style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}
+                  >
                     {it.description || "—"}
                   </p>
                 </td>
-                <td className="py-4 text-center align-top text-sm text-slate-500">
+                <td
+                  className="py-4 text-center align-top text-sm text-slate-500"
+                  style={{ padding: 16, textAlign: "center", verticalAlign: "top" }}
+                >
                   {formatQuantity(it.quantity)} {it.unit}
                 </td>
-                <td className="py-4 text-right align-top text-sm tabular-nums text-slate-500">
+                <td
+                  className="py-4 text-right align-top text-sm tabular-nums text-slate-500"
+                  style={{ padding: 16, textAlign: "right", verticalAlign: "top" }}
+                >
                   {fm(it.rate)}
                 </td>
-                <td className="py-4 text-right align-top text-sm font-medium tabular-nums">
+                <td
+                  className="py-4 text-right align-top text-sm font-medium tabular-nums"
+                  style={{ padding: 16, textAlign: "right", verticalAlign: "top" }}
+                >
                   {fm(it.quantity * it.rate)}
                 </td>
               </tr>
@@ -179,7 +237,16 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       </div>
 
       {/* Totals */}
-      <div className="invoice-paper-totals mt-10 flex items-start justify-between gap-8">
+      <div
+        className="invoice-paper-totals mt-10 flex items-start justify-between gap-8"
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: 32,
+          marginTop: 40,
+        }}
+      >
         <div>
           {showKg && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
@@ -192,7 +259,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
             </div>
           )}
         </div>
-        <div className="w-96 space-y-3">
+        <div className="w-96 space-y-3" style={{ width: 384 }}>
           <Line label="Subtotal" value={fm(totals.subtotal)} />
           {totals.discount > 0 && (
             <Line label={`Discount (${invoice.discount}%)`} value={`- ${fm(totals.discount)}`} />
@@ -215,25 +282,46 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
 
       {/* Footer */}
       {(invoice.paymentDetails || invoice.notes) && (
-        <div className="invoice-paper-footer mt-12 grid grid-cols-2 gap-12 border-t border-slate-200 pt-8">
+        <div
+          className="invoice-paper-footer mt-12 grid grid-cols-2 gap-12 border-t border-slate-200 pt-8"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            gap: 48,
+            marginTop: 48,
+            paddingTop: 32,
+          }}
+        >
           {invoice.paymentDetails && (
             <div className={`min-w-0 ${hasMultiplePaymentBlocks ? "col-span-2" : ""}`}>
               <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
                 Payment Instructions
               </p>
               {hasMultiplePaymentBlocks ? (
-                <div className="invoice-payment-methods grid grid-cols-2 gap-x-8 gap-y-4">
+                <div
+                  className="invoice-payment-methods grid grid-cols-2 gap-x-8 gap-y-4"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    columnGap: 32,
+                    rowGap: 16,
+                  }}
+                >
                   {paymentBlocks.map((block, index) => (
                     <p
                       key={index}
                       className="invoice-payment-block min-w-0 whitespace-pre-line break-words text-sm leading-relaxed text-slate-500"
+                      style={{ minWidth: 0, whiteSpace: "pre-line", overflowWrap: "anywhere" }}
                     >
                       {block}
                     </p>
                   ))}
                 </div>
               ) : (
-                <p className="whitespace-pre-line break-words text-sm leading-relaxed text-slate-500">
+                <p
+                  className="whitespace-pre-line break-words text-sm leading-relaxed text-slate-500"
+                  style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}
+                >
                   {invoice.paymentDetails}
                 </p>
               )}
@@ -257,7 +345,10 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
 
 function Line({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex justify-between gap-4 text-sm">
+    <div
+      className="flex justify-between gap-4 text-sm"
+      style={{ display: "flex", justifyContent: "space-between", gap: 16 }}
+    >
       <span className="text-slate-500">{label}</span>
       <span className="tabular-nums">{value}</span>
     </div>

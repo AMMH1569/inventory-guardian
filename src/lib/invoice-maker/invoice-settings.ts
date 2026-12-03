@@ -19,6 +19,7 @@ export type InvoiceSettings = {
   nextInvoiceNumber: number;
   defaultPaymentStatus: PaymentStatus;
   defaultUnit: Unit;
+  unitDefaultVersion: 2;
   showTotalKg: boolean;
   defaultTaxName: string;
   defaultTaxRate: number;
@@ -39,6 +40,8 @@ export type PaymentMethod = {
   isDefault: boolean;
   sortOrder: number;
 };
+
+export const INVOICE_BRAND_BLUE = "#0019aa";
 
 export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
   {
@@ -84,25 +87,7 @@ export function formatPaymentMethod(method: PaymentMethod) {
 }
 
 export function formatPaymentMethods(methods: PaymentMethod[]) {
-  const accountsByOwner = new Map<string, Map<string, string[]>>();
-  for (const method of methods) {
-    const accounts = accountsByOwner.get(method.accountName) ?? new Map<string, string[]>();
-    const labels = accounts.get(method.accountNumber) ?? [];
-    labels.push(method.label);
-    accounts.set(method.accountNumber, labels);
-    accountsByOwner.set(method.accountName, accounts);
-  }
-
-  return [...accountsByOwner]
-    .map(([accountName, accounts]) => {
-      const accountLines = [...accounts]
-        .sort(([accountNumberA], [accountNumberB]) =>
-          accountNumberA.localeCompare(accountNumberB, undefined, { numeric: true }),
-        )
-        .map(([accountNumber, labels]) => `${accountNumber} (${labels.join(" / ")})`);
-      return [accountName, ...accountLines].join("\n");
-    })
-    .join("\n\n");
+  return methods.map(formatPaymentMethod).join("\n\n");
 }
 
 export function mergePaymentMethods(methods: PaymentMethod[]) {
@@ -126,6 +111,7 @@ export const DEFAULT_SETTINGS: InvoiceSettings = {
   nextInvoiceNumber: 1,
   defaultPaymentStatus: "unpaid",
   defaultUnit: DEFAULT_UNIT,
+  unitDefaultVersion: 2,
   showTotalKg: true,
   defaultTaxName: "Tax",
   defaultTaxRate: 0,
@@ -133,7 +119,7 @@ export const DEFAULT_SETTINGS: InvoiceSettings = {
   myanmarFont: "Noto Sans Myanmar",
   englishFont: "Inter",
   invoiceFontSize: 16,
-  accentColor: "#2563eb",
+  accentColor: INVOICE_BRAND_BLUE,
 };
 
 export function validateInvoiceSettings(settings: InvoiceSettings) {
@@ -186,9 +172,13 @@ export function normalizeSettings(raw: unknown): InvoiceSettings {
     defaultCurrency: isCurrency(s.defaultCurrency)
       ? s.defaultCurrency
       : DEFAULT_SETTINGS.defaultCurrency,
-    defaultUnit: (UNITS as readonly string[]).includes(s.defaultUnit as string)
-      ? (s.defaultUnit as Unit)
-      : DEFAULT_SETTINGS.defaultUnit,
+    defaultUnit:
+      s.unitDefaultVersion !== DEFAULT_SETTINGS.unitDefaultVersion && s.defaultUnit === "pcs"
+        ? DEFAULT_SETTINGS.defaultUnit
+        : (UNITS as readonly string[]).includes(s.defaultUnit as string)
+          ? (s.defaultUnit as Unit)
+          : DEFAULT_SETTINGS.defaultUnit,
+    unitDefaultVersion: DEFAULT_SETTINGS.unitDefaultVersion,
     defaultPaymentStatus: s.defaultPaymentStatus === "paid" ? "paid" : "unpaid",
     invoiceFontSize: Number(s.invoiceFontSize) || DEFAULT_SETTINGS.invoiceFontSize,
     defaultTaxName:
@@ -203,7 +193,9 @@ export function normalizeSettings(raw: unknown): InvoiceSettings {
       typeof s.defaultNotes === "string" ? s.defaultNotes : DEFAULT_SETTINGS.defaultNotes,
     accentColor:
       typeof s.accentColor === "string" && /^#[0-9a-f]{6}$/i.test(s.accentColor)
-        ? s.accentColor
+        ? ["#2563eb", "#0b1f3a"].includes(s.accentColor.toLowerCase())
+          ? INVOICE_BRAND_BLUE
+          : s.accentColor
         : DEFAULT_SETTINGS.accentColor,
   };
 }

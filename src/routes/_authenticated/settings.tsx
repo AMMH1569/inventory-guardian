@@ -92,12 +92,12 @@ export const Route = createFileRoute("/_authenticated/settings")({
   },
   head: () => ({
     meta: [
-      { title: "Settings — Inventory Management System" },
+      { title: "Settings — Air Cargo and Liquor Distribution" },
       {
         name: "description",
         content: "Company details, backup retention and administrator accounts.",
       },
-      { property: "og:title", content: "Settings — Inventory Management System" },
+      { property: "og:title", content: "Settings — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Company details and backup retention settings." },
       { name: "robots", content: "noindex" },
     ],
@@ -198,6 +198,12 @@ function SettingsPage() {
         inventoryDefaults.product_min_stock < 0
       )
         throw new Error("Default minimum stock must be a whole number above or equal to zero");
+      if (
+        inventoryDefaults.liquor_exchange_rate !== null &&
+        (!Number.isFinite(inventoryDefaults.liquor_exchange_rate) ||
+          inventoryDefaults.liquor_exchange_rate <= 0)
+      )
+        throw new Error("Liquor exchange rate must be greater than zero");
 
       await saveSharedSettings({
         company: cleanCompany,
@@ -747,6 +753,24 @@ function SettingsPage() {
                   })
                 }
               />
+            </div>
+            <div className="space-y-2">
+              <Label>Liquor exchange rate</Label>
+              <Input
+                type="number"
+                min={0}
+                step="any"
+                value={inventoryDefaults.liquor_exchange_rate ?? ""}
+                onChange={(e) =>
+                  setInventoryDefaults({
+                    ...inventoryDefaults,
+                    liquor_exchange_rate: e.target.value === "" ? null : Number(e.target.value),
+                  })
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                Bottle price = product cost × this rate + 100,000 MMK.
+              </p>
             </div>
             <div className="space-y-2">
               <Label>New product status</Label>

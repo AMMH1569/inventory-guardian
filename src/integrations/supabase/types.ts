@@ -229,6 +229,7 @@ export type Database = {
           note: string | null;
           sku: string;
           status: string;
+          unit: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
           updated_at: string;
         };
         Insert: {
@@ -247,6 +248,7 @@ export type Database = {
           note?: string | null;
           sku: string;
           status?: string;
+          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
           updated_at?: string;
         };
         Update: {
@@ -265,6 +267,7 @@ export type Database = {
           note?: string | null;
           sku?: string;
           status?: string;
+          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
           updated_at?: string;
         };
         Relationships: [
@@ -419,6 +422,7 @@ export type Database = {
           source_reference: string | null;
           supplier: string | null;
           unit_price: number | null;
+          unit: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
           updated_at: string;
         };
         Insert: {
@@ -448,6 +452,7 @@ export type Database = {
           source_reference?: string | null;
           supplier?: string | null;
           unit_price?: number | null;
+          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
           updated_at?: string;
         };
         Update: {
@@ -477,6 +482,7 @@ export type Database = {
           source_reference?: string | null;
           supplier?: string | null;
           unit_price?: number | null;
+          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
           updated_at?: string;
         };
         Relationships: [
