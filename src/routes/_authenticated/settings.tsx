@@ -52,6 +52,7 @@ import {
   DEFAULT_PAYMENT_METHODS,
   DEFAULT_SETTINGS,
   ENGLISH_FONTS,
+  formatPaymentMethods,
   mergePaymentMethods,
   MYANMAR_FONTS,
   normalizeSettings,
@@ -804,7 +805,8 @@ function SettingsPage() {
             <div>
               <h2 className="text-sm font-semibold">Invoice payment methods</h2>
               <p className="text-xs text-muted-foreground">
-                Enabled accounts are all included in new invoices by default.
+                Enabled accounts are grouped by account name and number on new invoices. Use
+                Display order to arrange the payment instruction lines.
               </p>
             </div>
             <Button type="button" size="sm" variant="outline" onClick={addPaymentMethod}>
@@ -884,6 +886,12 @@ function SettingsPage() {
                 </div>
               </div>
             ))}
+          </div>
+          <div className="space-y-2 rounded-md border bg-muted/30 p-3">
+            <p className="text-xs font-medium">Default payment instruction preview</p>
+            <p className="whitespace-pre-line text-sm text-muted-foreground">
+              {formatPaymentMethods(paymentMethods.filter((method) => method.active))}
+            </p>
           </div>
           <Button
             onClick={() => savePaymentMethods.mutate()}

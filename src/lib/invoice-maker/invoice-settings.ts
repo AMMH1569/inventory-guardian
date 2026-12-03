@@ -51,7 +51,7 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
     accountNumber: "20913720900190501",
     active: true,
     isDefault: true,
-    sortOrder: 0,
+    sortOrder: 2,
   },
   {
     id: "kbz-pay",
@@ -60,7 +60,7 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
     accountNumber: "095203082",
     active: true,
     isDefault: false,
-    sortOrder: 1,
+    sortOrder: 0,
   },
   {
     id: "aya-pay",
@@ -69,7 +69,7 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
     accountNumber: "095203082",
     active: true,
     isDefault: false,
-    sortOrder: 2,
+    sortOrder: 1,
   },
   {
     id: "aya-special",
@@ -83,11 +83,34 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
 ];
 
 export function formatPaymentMethod(method: PaymentMethod) {
-  return `${method.label}\nAccount name: ${method.accountName}\nAccount number: ${method.accountNumber}`;
+  return formatPaymentMethods([method]);
 }
 
 export function formatPaymentMethods(methods: PaymentMethod[]) {
-  return methods.map(formatPaymentMethod).join("\n\n");
+  const accountsByName = new Map<string, Map<string, string[]>>();
+  const orderedMethods = [...methods].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label),
+  );
+
+  for (const method of orderedMethods) {
+    const accountName = method.accountName.trim();
+    const accountNumber = method.accountNumber.trim();
+    const label = method.label.trim();
+    let accounts = accountsByName.get(accountName);
+    if (!accounts) {
+      accounts = new Map();
+      accountsByName.set(accountName, accounts);
+    }
+    const labels = accounts.get(accountNumber) ?? [];
+    if (!labels.includes(label)) labels.push(label);
+    accounts.set(accountNumber, labels);
+  }
+
+  const lines = [...accountsByName].flatMap(([accountName, accounts]) => [
+    accountName,
+    ...[...accounts].map(([accountNumber, labels]) => `${accountNumber} (${labels.join(" / ")})`),
+  ]);
+  return lines.join("\n");
 }
 
 export function mergePaymentMethods(methods: PaymentMethod[]) {

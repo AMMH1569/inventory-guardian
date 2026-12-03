@@ -295,7 +295,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           {invoice.paymentDetails && (
             <div className={`min-w-0 ${hasMultiplePaymentBlocks ? "col-span-2" : ""}`}>
               <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
-                Payment Instructions
+                Notes & Payments Instructions
               </p>
               {hasMultiplePaymentBlocks ? (
                 <div
