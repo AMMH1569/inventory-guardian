@@ -37,8 +37,9 @@ function useDashboard() {
       const [products, movements, backups, audits] = await Promise.all([
         supabase
           .from("products")
-          .select("id, name, sku, current_stock, min_stock")
-          .is("archived_at", null),
+          .select("id, name, sku, current_stock, min_stock, status", { count: "exact" })
+          .eq("status", "active")
+          .range(0, 29999),
         supabase
           .from("stock_movements")
           .select("*, products(name, sku), shops(name)")
@@ -60,6 +61,7 @@ function useDashboard() {
       if (movements.error) throw movements.error;
       return {
         products: products.data ?? [],
+        totalProductCount: products.count ?? (products.data ?? []).length,
         movements: movements.data ?? [],
         backups: backups.data ?? [],
         audits: audits.data ?? [],
@@ -148,7 +150,11 @@ function Dashboard() {
       ) : (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard icon={Package} label="Total products" value={products.length} />
+            <StatCard
+              icon={Package}
+              label="Total products"
+              value={data?.totalProductCount ?? products.length}
+            />
             <StatCard icon={Layers} label="Total stock on hand" value={totalStock} />
             <StatCard
               icon={AlertTriangle}
