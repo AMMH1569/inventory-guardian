@@ -23,7 +23,6 @@ export type Database = {
           id: number
           status: string
         }
-        ComputedFields: never
         Insert: {
           claimed_at?: string
           created_user_ids?: string[]
@@ -48,18 +47,17 @@ export type Database = {
           actor_email: string | null
           actor_id: string | null
           created_at: string
-          details: NonNullable<Json>
+          details: Json
           entity: string
           entity_id: string | null
           id: string
         }
-        ComputedFields: never
         Insert: {
           action: string
           actor_email?: string | null
           actor_id?: string | null
           created_at?: string
-          details?: NonNullable<Json>
+          details?: Json
           entity: string
           entity_id?: string | null
           id?: string
@@ -69,7 +67,7 @@ export type Database = {
           actor_email?: string | null
           actor_id?: string | null
           created_at?: string
-          details?: NonNullable<Json>
+          details?: Json
           entity?: string
           entity_id?: string | null
           id?: string
@@ -84,14 +82,13 @@ export type Database = {
           created_by_email: string | null
           error_message: string | null
           id: string
-          record_counts: NonNullable<Json>
+          record_counts: Json
           size_bytes: number
           snapshot: Json | null
           status: string
           total_records: number
           version: string
         }
-        ComputedFields: never
         Insert: {
           backup_type?: string
           created_at?: string
@@ -99,7 +96,7 @@ export type Database = {
           created_by_email?: string | null
           error_message?: string | null
           id?: string
-          record_counts?: NonNullable<Json>
+          record_counts?: Json
           size_bytes?: number
           snapshot?: Json | null
           status?: string
@@ -113,7 +110,7 @@ export type Database = {
           created_by_email?: string | null
           error_message?: string | null
           id?: string
-          record_counts?: NonNullable<Json>
+          record_counts?: Json
           size_bytes?: number
           snapshot?: Json | null
           status?: string
@@ -132,7 +129,6 @@ export type Database = {
           name: string
           updated_at: string
         }
-        ComputedFields: never
         Insert: {
           archived_at?: string | null
           created_at?: string
@@ -163,7 +159,6 @@ export type Database = {
           name: string
           updated_at: string
         }
-        ComputedFields: never
         Insert: {
           archived_at?: string | null
           created_at?: string
@@ -189,22 +184,21 @@ export type Database = {
           created_at: string
           id: string
           invoice_reference: string
-          lines: NonNullable<Json>
-          meta: NonNullable<Json>
-          movement_ids: NonNullable<Json>
+          lines: Json
+          meta: Json
+          movement_ids: Json
           reversed_at: string | null
           status: string
           total_quantity: number
           updated_at: string
         }
-        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
           invoice_reference: string
-          lines?: NonNullable<Json>
-          meta?: NonNullable<Json>
-          movement_ids?: NonNullable<Json>
+          lines?: Json
+          meta?: Json
+          movement_ids?: Json
           reversed_at?: string | null
           status?: string
           total_quantity?: number
@@ -214,9 +208,9 @@ export type Database = {
           created_at?: string
           id?: string
           invoice_reference?: string
-          lines?: NonNullable<Json>
-          meta?: NonNullable<Json>
-          movement_ids?: NonNullable<Json>
+          lines?: Json
+          meta?: Json
+          movement_ids?: Json
           reversed_at?: string | null
           status?: string
           total_quantity?: number
@@ -238,7 +232,7 @@ export type Database = {
           id: string
           invoice_date: string
           invoice_number: string
-          items: NonNullable<Json>
+          items: Json
           notes: string | null
           payment_method: string
           status: string
@@ -247,7 +241,6 @@ export type Database = {
           total: number
           updated_at: string
         }
-        ComputedFields: never
         Insert: {
           account_name?: string
           account_number?: string
@@ -261,7 +254,7 @@ export type Database = {
           id?: string
           invoice_date?: string
           invoice_number: string
-          items?: NonNullable<Json>
+          items?: Json
           notes?: string | null
           payment_method?: string
           status?: string
@@ -283,7 +276,7 @@ export type Database = {
           id?: string
           invoice_date?: string
           invoice_number?: string
-          items?: NonNullable<Json>
+          items?: Json
           notes?: string | null
           payment_method?: string
           status?: string
@@ -296,60 +289,62 @@ export type Database = {
       }
       products: {
         Row: {
-          archived_at: string | null
-          brand_id: string | null
-          category_id: string | null
-          cost_amount: number | null
-          cost_currency: string | null
-          created_at: string
-          created_by: string | null
-          current_stock: number
-          id: string
-          image_url: string | null
-          min_stock: number
-          name: string
-          note: string | null
-          sku: string
-          status: string
-          updated_at: string
-        }
-        ComputedFields: never
+          archived_at: string | null;
+          brand_id: string | null;
+          category_id: string | null;
+          cost_amount: number | null;
+          cost_currency: string | null;
+          created_at: string;
+          created_by: string | null;
+          current_stock: number;
+          id: string;
+          image_url: string | null;
+          min_stock: number;
+          name: string;
+          note: string | null;
+          sku: string;
+          status: string;
+          unit: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
+          updated_at: string;
+        };
         Insert: {
-          archived_at?: string | null
-          brand_id?: string | null
-          category_id?: string | null
-          cost_amount?: number | null
-          cost_currency?: string | null
-          created_at?: string
-          created_by?: string | null
-          current_stock?: number
-          id?: string
-          image_url?: string | null
-          min_stock?: number
-          name: string
-          note?: string | null
-          sku: string
-          status?: string
-          updated_at?: string
-        }
+          archived_at?: string | null;
+          brand_id?: string | null;
+          category_id?: string | null;
+          cost_amount?: number | null;
+          cost_currency?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          current_stock?: number;
+          id?: string;
+          image_url?: string | null;
+          min_stock?: number;
+          name: string;
+          note?: string | null;
+          sku: string;
+          status?: string;
+          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
+          updated_at?: string;
+        };
         Update: {
-          archived_at?: string | null
-          brand_id?: string | null
-          category_id?: string | null
-          cost_amount?: number | null
-          cost_currency?: string | null
-          created_at?: string
-          created_by?: string | null
-          current_stock?: number
-          id?: string
-          image_url?: string | null
-          min_stock?: number
-          name?: string
-          note?: string | null
-          sku?: string
-          status?: string
-          updated_at?: string
-        }
+          archived_at?: string | null;
+          brand_id?: string | null;
+          category_id?: string | null;
+          cost_amount?: number | null;
+          cost_currency?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          current_stock?: number;
+          id?: string;
+          image_url?: string | null;
+          min_stock?: number;
+          name?: string;
+          note?: string | null;
+          sku?: string;
+          status?: string;
+          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
+          updated_at?: string;
+        };
         Relationships: [
           {
             foreignKeyName: "products_brand_id_fkey"
@@ -378,7 +373,6 @@ export type Database = {
           staff_code: string | null
           updated_at: string
         }
-        ComputedFields: never
         Insert: {
           account_status?: string
           created_at?: string
@@ -410,9 +404,8 @@ export type Database = {
           performed_by: string | null
           performed_by_email: string | null
           status: string
-          summary: NonNullable<Json>
+          summary: Json
         }
-        ComputedFields: never
         Insert: {
           backup_id?: string | null
           created_at?: string
@@ -421,7 +414,7 @@ export type Database = {
           performed_by?: string | null
           performed_by_email?: string | null
           status?: string
-          summary?: NonNullable<Json>
+          summary?: Json
         }
         Update: {
           backup_id?: string | null
@@ -431,7 +424,7 @@ export type Database = {
           performed_by?: string | null
           performed_by_email?: string | null
           status?: string
-          summary?: NonNullable<Json>
+          summary?: Json
         }
         Relationships: [
           {
@@ -455,7 +448,6 @@ export type Database = {
           note: string | null
           updated_at: string
         }
-        ComputedFields: never
         Insert: {
           address?: string | null
           archived_at?: string | null
@@ -482,93 +474,95 @@ export type Database = {
       }
       stock_movements: {
         Row: {
-          amount: number | null
-          carry_fee: number
-          carry_fee_currency: string | null
-          carry_fee_note: string | null
-          created_at: string
-          created_by: string | null
-          created_by_code: string | null
-          currency: string
-          customer_name: string | null
-          deleted_at: string | null
-          deleted_by: string | null
-          direction: string
-          id: string
-          movement_date: string
-          note: string | null
-          order_fee: number
-          order_fee_currency: string | null
-          order_fee_note: string | null
-          payment_status: string | null
-          product_id: string
-          quantity: number
-          shop_id: string | null
-          source: string
-          source_reference: string | null
-          supplier: string | null
-          unit_price: number | null
-          updated_at: string
-        }
-        ComputedFields: never
+          amount: number | null;
+          carry_fee: number;
+          carry_fee_currency: string | null;
+          carry_fee_note: string | null;
+          customer_name: string | null;
+          created_at: string;
+          created_by: string | null;
+          created_by_code: string | null;
+          currency: string;
+          deleted_at: string | null;
+          deleted_by: string | null;
+          direction: string;
+          id: string;
+          movement_date: string;
+          note: string | null;
+          order_fee: number;
+          order_fee_currency: string | null;
+          order_fee_note: string | null;
+          payment_status: string | null;
+          product_id: string;
+          quantity: number;
+          shop_id: string | null;
+          source: string;
+          source_reference: string | null;
+          supplier: string | null;
+          unit_price: number | null;
+          unit: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
+          updated_at: string;
+        };
         Insert: {
-          amount?: number | null
-          carry_fee?: number
-          carry_fee_currency?: string | null
-          carry_fee_note?: string | null
-          created_at?: string
-          created_by?: string | null
-          created_by_code?: string | null
-          currency?: string
-          customer_name?: string | null
-          deleted_at?: string | null
-          deleted_by?: string | null
-          direction: string
-          id?: string
-          movement_date?: string
-          note?: string | null
-          order_fee?: number
-          order_fee_currency?: string | null
-          order_fee_note?: string | null
-          payment_status?: string | null
-          product_id: string
-          quantity: number
-          shop_id?: string | null
-          source?: string
-          source_reference?: string | null
-          supplier?: string | null
-          unit_price?: number | null
-          updated_at?: string
-        }
+          amount?: number | null;
+          carry_fee?: number;
+          carry_fee_currency?: string | null;
+          carry_fee_note?: string | null;
+          customer_name?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          created_by_code?: string | null;
+          currency?: string;
+          deleted_at?: string | null;
+          deleted_by?: string | null;
+          direction: string;
+          id?: string;
+          movement_date?: string;
+          note?: string | null;
+          order_fee?: number;
+          order_fee_currency?: string | null;
+          order_fee_note?: string | null;
+          payment_status?: string | null;
+          product_id: string;
+          quantity: number;
+          shop_id?: string | null;
+          source?: string;
+          source_reference?: string | null;
+          supplier?: string | null;
+          unit_price?: number | null;
+          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
+          updated_at?: string;
+        };
         Update: {
-          amount?: number | null
-          carry_fee?: number
-          carry_fee_currency?: string | null
-          carry_fee_note?: string | null
-          created_at?: string
-          created_by?: string | null
-          created_by_code?: string | null
-          currency?: string
-          customer_name?: string | null
-          deleted_at?: string | null
-          deleted_by?: string | null
-          direction?: string
-          id?: string
-          movement_date?: string
-          note?: string | null
-          order_fee?: number
-          order_fee_currency?: string | null
-          order_fee_note?: string | null
-          payment_status?: string | null
-          product_id?: string
-          quantity?: number
-          shop_id?: string | null
-          source?: string
-          source_reference?: string | null
-          supplier?: string | null
-          unit_price?: number | null
-          updated_at?: string
-        }
+          amount?: number | null;
+          carry_fee?: number;
+          carry_fee_currency?: string | null;
+          carry_fee_note?: string | null;
+          customer_name?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          created_by_code?: string | null;
+          currency?: string;
+          deleted_at?: string | null;
+          deleted_by?: string | null;
+          direction?: string;
+          id?: string;
+          movement_date?: string;
+          note?: string | null;
+          order_fee?: number;
+          order_fee_currency?: string | null;
+          order_fee_note?: string | null;
+          payment_status?: string | null;
+          product_id?: string;
+          quantity?: number;
+          shop_id?: string | null;
+          source?: string;
+          source_reference?: string | null;
+          supplier?: string | null;
+          unit_price?: number | null;
+          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit";
+          updated_at?: string;
+        };
         Relationships: [
           {
             foreignKeyName: "stock_movements_product_id_fkey"
@@ -591,20 +585,19 @@ export type Database = {
           key: string
           updated_at: string
           updated_by: string | null
-          value: NonNullable<Json>
+          value: Json
         }
-        ComputedFields: never
         Insert: {
           key: string
           updated_at?: string
           updated_by?: string | null
-          value: NonNullable<Json>
+          value: Json
         }
         Update: {
           key?: string
           updated_at?: string
           updated_by?: string | null
-          value?: NonNullable<Json>
+          value?: Json
         }
         Relationships: []
       }
@@ -615,7 +608,6 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
-        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -736,14 +728,8 @@ export type Database = {
         Returns: string[]
       }
       reverse_invoice_deduction: { Args: { _reference: string }; Returns: Json }
-      run_automatic_backup: {
-        Args: Record<PropertyKey, never>
-        Returns: undefined
-      }
-      run_scheduled_backup_if_due: {
-        Args: Record<PropertyKey, never>
-        Returns: undefined
-      }
+      run_automatic_backup: { Args: never; Returns: undefined }
+      run_scheduled_backup_if_due: { Args: never; Returns: undefined }
       update_account_role:
         | {
             Args: {
