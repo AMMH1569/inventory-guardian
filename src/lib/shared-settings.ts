@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import { CURRENCIES, type Currency } from "@/lib/inventory";
+import { getSharedSettings } from "@/lib/shared-settings.functions";
 
 export const SETTINGS_QUERY_KEY = ["settings"] as const;
 
@@ -66,13 +68,11 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
 export type SharedSettings = Record<string, Json>;
 
 export function useSharedSettings() {
+  const runGetSharedSettings = useServerFn(getSharedSettings);
   return useQuery({
     queryKey: SETTINGS_QUERY_KEY,
-    queryFn: async (): Promise<SharedSettings> => {
-      const { data, error } = await supabase.from("system_settings").select("key, value");
-      if (error) throw error;
-      return Object.fromEntries((data ?? []).map(({ key, value }) => [key, value]));
-    },
+    queryFn: () => runGetSharedSettings({}),
+    refetchInterval: 15_000,
   });
 }
 

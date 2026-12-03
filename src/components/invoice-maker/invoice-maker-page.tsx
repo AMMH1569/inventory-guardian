@@ -193,6 +193,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   const paymentMethodsQuery = useQuery({
     queryKey: ["invoice-payment-methods"],
     queryFn: () => runListPaymentMethods({}),
+    refetchInterval: 15_000,
   });
   const staffCodeQuery = useQuery({
     queryKey: ["current-staff-code"],
@@ -218,6 +219,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     )?.id ?? "custom";
 
   const applied = useRef(false);
+  const defaultPaymentDetails = useRef<string | null>(null);
   useEffect(() => {
     if (
       !loaded ||
@@ -228,6 +230,10 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     )
       return;
     applied.current = true;
+    const initialPaymentDetails = formatPaymentMethods(
+      paymentMethods.filter((method) => method.active),
+    );
+    defaultPaymentDetails.current = initialPaymentDetails;
     setInvoice((p) => {
       const staffCode = p.staffCode || staffCodeQuery.data;
       return {
@@ -242,7 +248,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         logoUrl: company.logo_url,
         ...(staffCode ? { staffCode } : {}),
         notes: settings.defaultNotes,
-        paymentDetails: formatPaymentMethods(paymentMethods.filter((method) => method.active)),
+        paymentDetails: initialPaymentDetails,
         items: p.items.map((i) => ({ ...i, unit: i.unit ?? settings.defaultUnit })),
       };
     });
@@ -257,6 +263,20 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     company,
     paymentMethods,
   ]);
+
+  useEffect(() => {
+    if (!paymentMethodsQuery.isSuccess || defaultPaymentDetails.current === null) return;
+    const previousDefault = defaultPaymentDetails.current;
+    const nextDefault = formatPaymentMethods(paymentMethods.filter((method) => method.active));
+    if (nextDefault === previousDefault) return;
+
+    defaultPaymentDetails.current = nextDefault;
+    setInvoice((current) =>
+      current.paymentDetails === previousDefault
+        ? { ...current, paymentDetails: nextDefault }
+        : current,
+    );
+  }, [paymentMethods, paymentMethodsQuery.isSuccess]);
 
   useEffect(() => {
     if (sharedSettingsQuery.error) {

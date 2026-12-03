@@ -102,6 +102,7 @@ function StockOutPage() {
   const [confirming, setConfirming] = useState(false);
   const [recipientPickerOpen, setRecipientPickerOpen] = useState(false);
   const [recipientSearch, setRecipientSearch] = useState("");
+  const [openProductId, setOpenProductId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!sharedSettings.isSuccess || defaultsApplied.current) return;
@@ -431,64 +432,109 @@ function StockOutPage() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor={`stock-out-product-${item.id}`}>Product / item</Label>
-                    <Select
-                      value={item.product_id}
-                      onValueChange={(value) => {
-                        const product = (products.data ?? []).find((entry) => entry.id === value);
-                        if (!product || !isUnit(product.unit)) {
-                          toast.error("This product has an unsupported unit");
-                          return;
-                        }
-                        const bottlePrice =
-                          product.unit === "bottle"
-                            ? calculateLiquorBottlePrice(
-                                product.cost_amount,
-                                defaults.liquor_exchange_rate,
-                              )
-                            : null;
-                        if (product.unit === "bottle" && bottlePrice === null) {
-                          toast.error(
-                            "Set this product's cost and the liquor exchange rate in Settings to calculate its bottle price. You can enter a price manually.",
-                          );
-                        }
-                        setForm((current) => ({
-                          ...current,
-                          currency: product.unit === "bottle" ? "MMK" : current.currency,
-                          items: current.items.map((currentItem) =>
-                            currentItem.id === item.id
-                              ? {
-                                  ...currentItem,
-                                  product_id: value,
-                                  unit: product.unit,
-                                  unit_price:
-                                    product.unit === "bottle"
-                                      ? (bottlePrice?.toFixed(2) ?? "")
-                                      : "",
-                                }
-                              : currentItem,
-                          ),
-                        }));
-                      }}
+                    <Popover
+                      open={openProductId === item.id}
+                      onOpenChange={(open) => setOpenProductId(open ? item.id : null)}
                     >
-                      <SelectTrigger id={`stock-out-product-${item.id}`}>
-                        <SelectValue placeholder="Choose a product" />
-                      </SelectTrigger>
-                      <SelectContent side="bottom" avoidCollisions={false} className="max-h-64">
-                        {(products.data ?? [])
-                          .filter(
-                            (product) =>
-                              product.id === item.product_id ||
-                              (!product.archived_at &&
-                                !form.items.some((other) => other.product_id === product.id)),
-                          )
-                          .map((product) => (
-                            <SelectItem key={product.id} value={product.id}>
-                              {product.name} · {product.sku} · {product.current_stock}{" "}
-                              {product.unit} in stock
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
+                      <PopoverTrigger asChild>
+                        <Button
+                          id={`stock-out-product-${item.id}`}
+                          type="button"
+                          variant="outline"
+                          role="combobox"
+                          aria-expanded={openProductId === item.id}
+                          className="w-full justify-between font-normal"
+                        >
+                          <span
+                            className={selected ? "truncate" : "truncate text-muted-foreground"}
+                          >
+                            {selected
+                              ? `${selected.name} · ${selected.sku} · ${selected.current_stock} ${selected.unit} in stock`
+                              : "Choose a product"}
+                          </span>
+                          <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        className="w-[--radix-popover-trigger-width] p-0"
+                        align="start"
+                      >
+                        <Command>
+                          <CommandInput placeholder="Search products..." />
+                          <CommandList>
+                            <CommandEmpty>No products found.</CommandEmpty>
+                            <CommandGroup>
+                              {(products.data ?? [])
+                                .filter(
+                                  (product) =>
+                                    product.id === item.product_id ||
+                                    (!product.archived_at &&
+                                      !form.items.some(
+                                        (other) => other.product_id === product.id,
+                                      )),
+                                )
+                                .map((product) => (
+                                  <CommandItem
+                                    key={product.id}
+                                    value={`${product.name} ${product.sku} ${product.unit}`}
+                                    onSelect={() => {
+                                      if (!isUnit(product.unit)) {
+                                        toast.error("This product has an unsupported unit");
+                                        return;
+                                      }
+                                      const bottlePrice =
+                                        product.unit === "bottle"
+                                          ? calculateLiquorBottlePrice(
+                                              product.cost_amount,
+                                              defaults.liquor_exchange_rate,
+                                            )
+                                          : null;
+                                      if (product.unit === "bottle" && bottlePrice === null) {
+                                        toast.error(
+                                          "Set this product's cost and the liquor exchange rate in Settings to calculate its bottle price. You can enter a price manually.",
+                                        );
+                                      }
+                                      setForm((current) => ({
+                                        ...current,
+                                        currency:
+                                          product.unit === "bottle" ? "MMK" : current.currency,
+                                        items: current.items.map((currentItem) =>
+                                          currentItem.id === item.id
+                                            ? {
+                                                ...currentItem,
+                                                product_id: product.id,
+                                                unit: product.unit,
+                                                unit_price:
+                                                  product.unit === "bottle"
+                                                    ? (bottlePrice?.toFixed(2) ?? "")
+                                                    : "",
+                                              }
+                                            : currentItem,
+                                        ),
+                                      }));
+                                      setOpenProductId(null);
+                                    }}
+                                  >
+                                    <Check
+                                      className={`mr-2 size-4 ${
+                                        product.id === item.product_id
+                                          ? "opacity-100"
+                                          : "opacity-0"
+                                      }`}
+                                    />
+                                    <span className="flex-1 truncate">
+                                      {product.name} · {product.sku} · {product.unit}
+                                    </span>
+                                    <span className="ml-2 shrink-0 text-xs text-muted-foreground">
+                                      {product.current_stock} {product.unit} in stock
+                                    </span>
+                                  </CommandItem>
+                                ))}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
                     {form.items.some((item) => item.unit === "bottle") ? (
                       <p className="text-xs text-muted-foreground">
                         Bottle prices use the formula; all item prices in this order are in MMK.
