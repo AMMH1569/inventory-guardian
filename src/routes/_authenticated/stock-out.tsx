@@ -170,7 +170,9 @@ function StockOutPage() {
         throw new Error("Choose a shop or enter a customer name");
       if (form.items.length === 0) throw new Error("Add at least one product");
       if (form.items.some((item) => item.unit === "bottle") && form.currency !== "MMK")
-        throw new Error("Liquor bottle prices are calculated in MMK. Set the order currency to MMK.");
+        throw new Error(
+          "Liquor bottle prices are calculated in MMK. Set the order currency to MMK.",
+        );
       for (const [index, item] of form.items.entries()) {
         if (!item.product_id) throw new Error(`Choose a product for item ${index + 1}`);
         if (!isUnit(item.unit)) throw new Error(`Choose a valid unit for item ${index + 1}`);
@@ -454,7 +456,7 @@ function StockOutPage() {
                             className={selected ? "truncate" : "truncate text-muted-foreground"}
                           >
                             {selected
-                              ? `${selected.name} · ${selected.sku} · ${selected.current_stock} ${selected.unit} in stock`
+                              ? `${selected.name} · ${selected.sku} · Qty in stock: ${selected.current_stock}`
                               : "Choose a product"}
                           </span>
                           <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
@@ -478,9 +480,7 @@ function StockOutPage() {
                                   (product) =>
                                     product.id === item.product_id ||
                                     (!product.archived_at &&
-                                      !form.items.some(
-                                        (other) => other.product_id === product.id,
-                                      )),
+                                      !form.items.some((other) => other.product_id === product.id)),
                                 )
                                 .map((product) => (
                                   <CommandItem
@@ -526,16 +526,14 @@ function StockOutPage() {
                                   >
                                     <Check
                                       className={`mr-2 size-4 ${
-                                        product.id === item.product_id
-                                          ? "opacity-100"
-                                          : "opacity-0"
+                                        product.id === item.product_id ? "opacity-100" : "opacity-0"
                                       }`}
                                     />
                                     <span className="flex-1 truncate">
-                                      {product.name} · {product.sku} · {product.unit}
+                                      {product.name} · {product.sku}
                                     </span>
                                     <span className="ml-2 shrink-0 text-xs text-muted-foreground">
-                                      {product.current_stock} {product.unit} in stock
+                                      Qty in stock: {product.current_stock}
                                     </span>
                                   </CommandItem>
                                 ))}

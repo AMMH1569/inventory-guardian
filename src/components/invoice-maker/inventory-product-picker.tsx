@@ -91,7 +91,9 @@ export function InventoryProductPicker({
 
   const label = useMemo(() => {
     const found = products.find((p) => p.id === value);
-    if (found) return `${found.name}${found.sku ? ` · ${found.sku}` : ""}`;
+    if (found) {
+      return `${found.name}${found.sku ? ` · ${found.sku}` : ""} · Qty in stock: ${found.current_stock}`;
+    }
     if (productName) return `${productName}${sku ? ` · ${sku}` : ""}`;
     return "Search inventory products…";
   }, [products, value, productName, sku]);
@@ -191,7 +193,7 @@ export function InventoryProductPicker({
                       <span className="flex-1 truncate">{p.name}</span>
                       <span className="ml-2 shrink-0 text-[10px] text-muted-foreground">
                         {p.category_name ? `${p.category_name} · ` : ""}
-                        {p.sku} · {p.unit} · {p.current_stock} in stock
+                        {p.sku} · Qty in stock: {p.current_stock}
                       </span>
                     </CommandItem>
                   ))}
