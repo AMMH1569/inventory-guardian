@@ -75,6 +75,11 @@ CREATE POLICY "shop update" ON public.shops FOR UPDATE TO authenticated
   USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'staff'))
   WITH CHECK (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'staff'));
 
+DROP POLICY IF EXISTS "product read" ON public.products;
+CREATE POLICY "product read" ON public.products FOR SELECT TO authenticated
+  USING (public.has_role(auth.uid(), 'admin') OR public.has_role(auth.uid(), 'staff'));
+GRANT SELECT ON public.products TO authenticated;
+
 DROP POLICY IF EXISTS "product write" ON public.products;
 DROP POLICY IF EXISTS "product update" ON public.products;
 DROP POLICY IF EXISTS "product delete" ON public.products;

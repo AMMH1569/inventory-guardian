@@ -261,6 +261,11 @@ function StockOutPage() {
           {staffCodeQuery.error.message}
         </p>
       ) : null}
+      {products.isError ? (
+        <p role="alert" className="mb-4 text-sm text-destructive">
+          Could not load products: {products.error.message}
+        </p>
+      ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,420px)_1fr]">
         <form
@@ -462,7 +467,11 @@ function StockOutPage() {
                         <Command>
                           <CommandInput placeholder="Search products..." />
                           <CommandList>
-                            <CommandEmpty>No products found.</CommandEmpty>
+                            <CommandEmpty>
+                              {products.isLoading
+                                ? "Loading products..."
+                                : "No active products available."}
+                            </CommandEmpty>
                             <CommandGroup>
                               {(products.data ?? [])
                                 .filter(
