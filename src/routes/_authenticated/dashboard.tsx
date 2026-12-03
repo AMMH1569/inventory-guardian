@@ -59,9 +59,14 @@ function useDashboard() {
       ]);
       if (products.error) throw products.error;
       if (movements.error) throw movements.error;
+      const { data: stats, error: statsError } = await supabase.rpc(
+        "get_dashboard_inventory_stats",
+      );
+      if (statsError) throw statsError;
       return {
         products: products.data ?? [],
         totalProductCount: products.count ?? (products.data ?? []).length,
+        inventoryStats: stats,
         movements: movements.data ?? [],
         backups: backups.data ?? [],
         audits: audits.data ?? [],

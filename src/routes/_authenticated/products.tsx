@@ -111,9 +111,26 @@ function ProductsPage() {
   const productsQuery = useQuery({
     queryKey: ["products"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("products").select("*").order("name");
-      if (error) throw error;
-      return data;
+      let allProducts: Product[] = [];
+      let from = 0;
+      const pageSize = 1000;
+
+      while (true) {
+        const { data, error } = await supabase
+          .from("products")
+          .select("*")
+          .order("name")
+          .range(from, from + pageSize - 1);
+
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+
+        allProducts = allProducts.concat(data as Product[]);
+        if (data.length < pageSize) break;
+        from += pageSize;
+      }
+
+      return allProducts;
     },
   });
 
