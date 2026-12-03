@@ -21,6 +21,7 @@ export type InvoiceSettings = {
   nextInvoiceNumber: number;
   nextCargoInvoiceNumber: number;
   nextLiquorInvoiceNumber: number;
+  liquorInvoiceSequenceVersion: 1;
   defaultPaymentStatus: PaymentStatus;
   defaultUnit: Unit;
   unitDefaultVersion: 2;
@@ -138,6 +139,7 @@ export const DEFAULT_SETTINGS: InvoiceSettings = {
   nextInvoiceNumber: 1,
   nextCargoInvoiceNumber: 1,
   nextLiquorInvoiceNumber: 1,
+  liquorInvoiceSequenceVersion: 1,
   defaultPaymentStatus: "unpaid",
   defaultUnit: DEFAULT_UNIT,
   unitDefaultVersion: 2,
@@ -185,24 +187,20 @@ export function validateInvoiceSettings(settings: InvoiceSettings) {
 /** Merges stored settings over the defaults so older/partial data never breaks. */
 export function normalizeSettings(raw: unknown): InvoiceSettings {
   const s = (raw ?? {}) as Partial<InvoiceSettings>;
-  const legacyNextInvoiceNumber =
-    typeof s.nextInvoiceNumber === "number" &&
-    Number.isInteger(s.nextInvoiceNumber) &&
-    s.nextInvoiceNumber > 0
-      ? s.nextInvoiceNumber
-      : DEFAULT_SETTINGS.nextInvoiceNumber;
   const nextCargoInvoiceNumber =
     typeof s.nextCargoInvoiceNumber === "number" &&
     Number.isInteger(s.nextCargoInvoiceNumber) &&
     s.nextCargoInvoiceNumber > 0
       ? s.nextCargoInvoiceNumber
       : DEFAULT_SETTINGS.nextCargoInvoiceNumber;
+  const hasLiquorSequenceVersion = s.liquorInvoiceSequenceVersion === 1;
   const nextLiquorInvoiceNumber =
+    hasLiquorSequenceVersion &&
     typeof s.nextLiquorInvoiceNumber === "number" &&
     Number.isInteger(s.nextLiquorInvoiceNumber) &&
     s.nextLiquorInvoiceNumber > 0
       ? s.nextLiquorInvoiceNumber
-      : legacyNextInvoiceNumber;
+      : DEFAULT_SETTINGS.nextLiquorInvoiceNumber;
   return {
     ...DEFAULT_SETTINGS,
     ...s,
@@ -217,6 +215,7 @@ export function normalizeSettings(raw: unknown): InvoiceSettings {
     nextInvoiceNumber: nextLiquorInvoiceNumber,
     nextCargoInvoiceNumber,
     nextLiquorInvoiceNumber,
+    liquorInvoiceSequenceVersion: 1,
     defaultCurrency: isCurrency(s.defaultCurrency)
       ? s.defaultCurrency
       : DEFAULT_SETTINGS.defaultCurrency,
