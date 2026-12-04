@@ -10,19 +10,25 @@ export const Route = createFileRoute("/api/public/inventory/products")({
         if (unauthorized) return unauthorized;
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { data, error } = await supabaseAdmin
-          .from("products")
-          .select(
-            "id, name, sku, unit, current_stock, cost_amount, cost_currency, category:categories(id, name)",
-          )
-          .eq("status", "active")
-          .is("archived_at", null)
-          .order("name");
+        const products = [];
+        for (let offset = 0; ; offset += 1000) {
+          const { data, error } = await supabaseAdmin
+            .from("products")
+            .select(
+              "id, name, sku, unit, current_stock, cost_amount, cost_currency, category:categories(id, name)",
+            )
+            .is("archived_at", null)
+            .order("name")
+            .range(offset, offset + 999);
 
-        if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
+          if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
+          products.push(...(data ?? []));
+          if (!data || data.length < 1000) break;
+        }
+
         return Response.json({
           ok: true,
-          products: (data ?? []).map((product) => ({
+          products: products.map((product) => ({
             id: product.id,
             name: product.name,
             sku: product.sku,
