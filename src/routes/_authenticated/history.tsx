@@ -5,6 +5,7 @@ import { Download, Eye, FileJson, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
+import type { Database } from "@/integrations/supabase/types";
 import { PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,6 +76,22 @@ export const Route = createFileRoute("/_authenticated/history")({
 });
 
 const ALL = "all";
+
+type MovementUnitSource = Pick<
+  Database["public"]["Tables"]["stock_movements"]["Row"],
+  "source" | "source_reference" | "product_id" | "unit"
+>;
+
+function getMovementUnit(
+  movement: MovementUnitSource,
+  invoiceUnits: ReadonlyMap<string, ReadonlyMap<string, string>>,
+) {
+  if (movement.source === "invoice" && movement.source_reference) {
+    const invoiceUnit = invoiceUnits.get(movement.source_reference)?.get(movement.product_id);
+    if (invoiceUnit) return invoiceUnit;
+  }
+  return movement.unit;
+}
 
 function HistoryPage() {
   const {
@@ -171,6 +188,22 @@ function HistoryPage() {
     [movements.data],
   );
 
+  const invoiceUnits = useMemo(() => {
+    const unitsByReference = new Map<string, Map<string, string>>();
+    for (const record of invoiceRecords) {
+      const reference = record.invoice.inventoryReference;
+      if (!reference) continue;
+      const unitsByProduct = new Map<string, string>();
+      for (const item of record.invoice.items) {
+        if (item.inventoryProductId && item.unit) {
+          unitsByProduct.set(item.inventoryProductId, item.unit);
+        }
+      }
+      unitsByReference.set(reference, unitsByProduct);
+    }
+    return unitsByReference;
+  }, [invoiceRecords]);
+
   const rows = useMemo(() => {
     return (movements.data ?? []).filter((m) => {
       if (date && m.movement_date !== date) return false;
@@ -183,13 +216,13 @@ function HistoryPage() {
         }
       }
       if (product !== ALL && m.product_id !== product) return false;
-      if (unit !== ALL && m.unit !== unit) return false;
+      if (unit !== ALL && getMovementUnit(m, invoiceUnits) !== unit) return false;
       if (direction !== ALL && m.direction !== direction) return false;
       if (payment !== ALL && m.payment_status !== payment) return false;
       if (admin !== ALL && (m.profiles as { email?: string } | null)?.email !== admin) return false;
       return true;
     });
-  }, [movements.data, date, month, shop, product, unit, direction, payment, admin]);
+  }, [movements.data, date, month, shop, product, unit, direction, payment, admin, invoiceUnits]);
 
   const exportRows = () =>
     rows.map((m) => ({
@@ -201,7 +234,7 @@ function HistoryPage() {
       product: m.products?.name ?? "",
       sku: m.products?.sku ?? "",
       quantity: m.quantity,
-      unit: m.unit,
+      unit: getMovementUnit(m, invoiceUnits),
       direction: m.direction,
       shop: m.shops?.name ?? m.customer_name ?? "",
       currency: m.currency,
@@ -454,7 +487,7 @@ function HistoryPage() {
                     <TableCell className="font-medium">{m.products?.name ?? "—"}</TableCell>
                     <TableCell className="text-right">
                       {m.direction === "IN" ? "+" : "−"}
-                      {m.quantity} {m.unit}
+                      {m.quantity} {getMovementUnit(m, invoiceUnits)}
                     </TableCell>
                     <TableCell>{m.shops?.name ?? m.customer_name ?? "—"}</TableCell>
                     <TableCell className="text-right">{money(m.unit_price, m.currency)}</TableCell>
