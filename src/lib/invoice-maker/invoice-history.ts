@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import type { Database } from "@/integrations/supabase/types";
+import {
+  deleteInvoiceHistoryRecord,
+  importInvoiceHistory,
+  listInvoiceHistory,
+  saveInvoiceHistoryRecord,
+} from "@/lib/invoice-maker/invoice-history.functions";
 import {
   normalizeInvoice,
   type Invoice,
@@ -12,6 +21,8 @@ export type HistoryRecord = {
   savedAt: string;
   invoice: Invoice;
 };
+
+type StoredHistoryRecord = Database["public"]["Tables"]["invoice_history"]["Row"];
 
 const LEGACY_KEY = "invoice-history-v1";
 
@@ -44,10 +55,9 @@ function parseHistory(raw: string, businessType: InvoiceBusinessType): HistoryRe
   });
 }
 
-export function loadHistory(businessType: InvoiceBusinessType): HistoryRecord[] {
+function loadLocalHistory(businessType: InvoiceBusinessType): HistoryRecord[] {
   try {
-    const key = storageKey(businessType);
-    const current = localStorage.getItem(key);
+    const current = localStorage.getItem(storageKey(businessType));
     if (current !== null) return parseHistory(current, businessType);
 
     const legacy = localStorage.getItem(LEGACY_KEY);
@@ -64,65 +74,106 @@ function persist(records: HistoryRecord[], businessType: InvoiceBusinessType) {
   try {
     localStorage.setItem(storageKey(businessType), JSON.stringify(records));
   } catch {
-    /* storage full/unavailable */
+    /* Local cache is best-effort; shared history is stored in Supabase. */
   }
 }
 
-export function useInvoiceHistory(businessType: InvoiceBusinessType) {
-  const [records, setRecords] = useState<HistoryRecord[]>([]);
-  const [loaded, setLoaded] = useState(false);
+function toHistoryRecord(record: StoredHistoryRecord): HistoryRecord {
+  return {
+    id: record.id,
+    savedAt: record.saved_at,
+    invoice: {
+      ...normalizeInvoice(record.invoice_data as Invoice),
+      businessType: record.business_type as InvoiceBusinessType,
+    },
+  };
+}
 
-  useEffect(() => {
-    setRecords(loadHistory(businessType));
-    setLoaded(true);
-  }, [businessType]);
+export function useInvoiceHistory(businessType: InvoiceBusinessType) {
+  const queryClient = useQueryClient();
+  const runList = useServerFn(listInvoiceHistory);
+  const runImport = useServerFn(importInvoiceHistory);
+  const runSave = useServerFn(saveInvoiceHistoryRecord);
+  const runDelete = useServerFn(deleteInvoiceHistoryRecord);
+  const queryKey = useMemo(() => ["invoice-history", businessType] as const, [businessType]);
+  const query = useQuery({
+    queryKey,
+    queryFn: async () => {
+      let records = (await runList({ data: { businessType } })).map(toHistoryRecord);
+      const remoteIds = new Set(records.map((record) => record.id));
+      const localRecords = loadLocalHistory(businessType).filter(
+        (record) => !remoteIds.has(record.id),
+      );
+
+      for (let index = 0; index < localRecords.length; index += 500) {
+        await runImport({
+          data: {
+            businessType,
+            records: localRecords.slice(index, index + 500),
+          },
+        });
+      }
+
+      if (localRecords.length > 0) {
+        records = (await runList({ data: { businessType } })).map(toHistoryRecord);
+      }
+      persist(records, businessType);
+      return records;
+    },
+    refetchInterval: 15_000,
+  });
 
   const save = useCallback(
-    (invoice: Invoice) => {
-      const record: HistoryRecord = {
-        id: crypto.randomUUID(),
-        savedAt: new Date().toISOString(),
-        invoice: normalizeInvoice({ ...invoice, businessType }),
-      };
-      setRecords((prev) => {
-        const next = [record, ...prev];
-        persist(next, businessType);
-        return next;
+    async (invoice: Invoice) => {
+      const normalized = normalizeInvoice({ ...invoice, businessType });
+      const stored = await runSave({
+        data: { id: crypto.randomUUID(), businessType, invoice: normalized },
       });
+      const record = toHistoryRecord(stored);
+      queryClient.setQueryData<HistoryRecord[]>(queryKey, (previous) => [
+        record,
+        ...(previous ?? []).filter((entry) => entry.id !== record.id),
+      ]);
+      persist(queryClient.getQueryData<HistoryRecord[]>(queryKey) ?? [record], businessType);
       return record;
     },
-    [businessType],
+    [businessType, queryClient, queryKey, runSave],
   );
 
   const update = useCallback(
-    (id: string, invoice: Invoice) => {
-      setRecords((prev) => {
-        const next = prev.map((r) =>
-          r.id === id
-            ? {
-                ...r,
-                savedAt: new Date().toISOString(),
-                invoice: normalizeInvoice({ ...invoice, businessType }),
-              }
-            : r,
-        );
-        persist(next, businessType);
-        return next;
-      });
+    async (id: string, invoice: Invoice) => {
+      const normalized = normalizeInvoice({ ...invoice, businessType });
+      const stored = await runSave({ data: { id, businessType, invoice: normalized } });
+      const updated = toHistoryRecord(stored);
+      queryClient.setQueryData<HistoryRecord[]>(queryKey, (previous) =>
+        [updated, ...(previous ?? []).filter((entry) => entry.id !== id)].sort(
+          (a, b) => new Date(b.savedAt).getTime() - new Date(a.savedAt).getTime(),
+        ),
+      );
+      persist(queryClient.getQueryData<HistoryRecord[]>(queryKey) ?? [updated], businessType);
     },
-    [businessType],
+    [businessType, queryClient, queryKey, runSave],
   );
 
   const remove = useCallback(
-    (id: string) => {
-      setRecords((prev) => {
-        const next = prev.filter((r) => r.id !== id);
-        persist(next, businessType);
-        return next;
+    async (id: string) => {
+      await runDelete({ data: { id, businessType } });
+      queryClient.setQueryData<HistoryRecord[]>(queryKey, (previous) => {
+        const remaining = (previous ?? []).filter((record) => record.id !== id);
+        persist(remaining, businessType);
+        return remaining;
       });
     },
-    [businessType],
+    [businessType, queryClient, queryKey, runDelete],
   );
 
-  return { records, loaded, save, update, remove };
+  return {
+    records: query.data ?? [],
+    loaded: query.isSuccess,
+    error: query.error,
+    isLoading: query.isLoading,
+    save,
+    update,
+    remove,
+  };
 }

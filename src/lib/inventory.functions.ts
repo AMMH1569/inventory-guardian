@@ -11,6 +11,7 @@ export const BACKUP_TABLES = [
   "products",
   "stock_movements",
   "invoice_deductions",
+  "invoice_history",
   "audit_logs",
   "system_settings",
 ] as const;
@@ -704,7 +705,9 @@ export const verifyBackup = createServerFn({ method: "POST" })
     if (!snapshot?.tables) return { valid: false, reason: "No retained data in this backup" };
     const issues: string[] = [];
     for (const table of BACKUP_TABLES) {
-      if (!Array.isArray(snapshot.tables[table])) issues.push(`Missing table: ${table}`);
+      if (!Array.isArray(snapshot.tables[table]) && table !== "invoice_history") {
+        issues.push(`Missing table: ${table}`);
+      }
     }
     return { valid: issues.length === 0, issues };
   });
@@ -743,6 +746,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
       "products",
       "stock_movements",
       "invoice_deductions",
+      "invoice_history",
     ];
     const summary: Record<string, { in_backup: number; currently: number; restored?: number }> = {};
 

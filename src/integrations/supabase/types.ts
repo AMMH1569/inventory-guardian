@@ -224,6 +224,27 @@ export type Database = {
         }
         Relationships: []
       }
+      invoice_history: {
+        Row: {
+          business_type: "cargo" | "liquor"
+          id: string
+          invoice_data: NonNullable<Json>
+          saved_at: string
+        }
+        Insert: {
+          business_type: "cargo" | "liquor"
+          id?: string
+          invoice_data: NonNullable<Json>
+          saved_at?: string
+        }
+        Update: {
+          business_type?: "cargo" | "liquor"
+          id?: string
+          invoice_data?: NonNullable<Json>
+          saved_at?: string
+        }
+        Relationships: []
+      }
       invoices: {
         Row: {
           account_name: string

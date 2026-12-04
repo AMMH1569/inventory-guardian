@@ -1,0 +1,148 @@
+import { createServerFn } from "@tanstack/react-start";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Database, Json } from "@/integrations/supabase/types";
+
+const businessTypeSchema = z.enum(["cargo", "liquor"]);
+const invoiceDataSchema = z
+  .record(z.string(), z.unknown())
+  .refine(
+    (invoice) => typeof invoice["invoiceNumber"] === "string" && Array.isArray(invoice["items"]),
+    "Invoice data is invalid",
+  );
+const legacyRecordSchema = z.object({
+  id: z.string().uuid(),
+  savedAt: z.string().datetime(),
+  invoice: invoiceDataSchema,
+});
+
+async function requireInvoiceHistoryAccess(context: {
+  supabase: SupabaseClient<Database>;
+  userId: string;
+}) {
+  const { data, error } = await context.supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", context.userId)
+    .in("role", ["admin", "staff"])
+    .limit(1);
+  if (error) throw new Error(`Could not verify invoice history access: ${error.message}`);
+  if (!data?.length) throw new Error("Unauthorized: Staff or Administrator access required");
+}
+
+export const listInvoiceHistory = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => z.object({ businessType: businessTypeSchema }).parse(input))
+  .handler(async ({ data, context }) => {
+    await requireInvoiceHistoryAccess(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const records: Database["public"]["Tables"]["invoice_history"]["Row"][] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const { data: batch, error } = await supabaseAdmin
+        .from("invoice_history")
+        .select("id, business_type, invoice_data, saved_at")
+        .eq("business_type", data.businessType)
+        .order("saved_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(offset, offset + 999);
+      if (error) throw new Error(`Could not load invoice history: ${error.message}`);
+      records.push(...(batch ?? []));
+      if (!batch || batch.length < 1000) return records;
+    }
+  });
+
+export const importInvoiceHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({
+        businessType: businessTypeSchema,
+        records: z.array(legacyRecordSchema).max(500),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await requireInvoiceHistoryAccess(context);
+    for (const record of data.records) {
+      const recordBusinessType = record.invoice["businessType"];
+      const normalizedType = recordBusinessType === "liquor" ? "liquor" : "cargo";
+      if (normalizedType !== data.businessType) {
+        throw new Error("Invoice history record has a mismatched business type");
+      }
+    }
+
+    if (data.records.length === 0) return { imported: 0 };
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.from("invoice_history").upsert(
+      data.records.map((record) => ({
+        id: record.id,
+        business_type: data.businessType,
+        invoice_data: JSON.parse(JSON.stringify(record.invoice)) as NonNullable<Json>,
+        saved_at: record.savedAt,
+      })),
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+    if (error) throw new Error(`Could not migrate local invoice history: ${error.message}`);
+    return { imported: data.records.length };
+  });
+
+export const saveInvoiceHistoryRecord = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({
+        businessType: businessTypeSchema,
+        id: z.string().uuid(),
+        invoice: invoiceDataSchema,
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await requireInvoiceHistoryAccess(context);
+    if (
+      data.invoice["businessType"] !== undefined &&
+      data.invoice["businessType"] !== data.businessType
+    ) {
+      throw new Error("Invoice business type does not match its history");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: record, error } = await supabaseAdmin
+      .from("invoice_history")
+      .upsert(
+        {
+          id: data.id,
+          business_type: data.businessType,
+          invoice_data: JSON.parse(JSON.stringify(data.invoice)) as NonNullable<Json>,
+          saved_at: new Date().toISOString(),
+        },
+        { onConflict: "id" },
+      )
+      .select("id, business_type, invoice_data, saved_at")
+      .single();
+    if (error) throw new Error(`Could not save invoice to shared history: ${error.message}`);
+    return record;
+  });
+
+export const deleteInvoiceHistoryRecord = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({
+        businessType: businessTypeSchema,
+        id: z.string().uuid(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await requireInvoiceHistoryAccess(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error, count } = await supabaseAdmin
+      .from("invoice_history")
+      .delete({ count: "exact" })
+      .eq("id", data.id)
+      .eq("business_type", data.businessType);
+    if (error) throw new Error(`Could not delete invoice from shared history: ${error.message}`);
+    if (count !== 1) throw new Error("Invoice history record was not found");
+  });

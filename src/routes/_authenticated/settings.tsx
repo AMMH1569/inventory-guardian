@@ -333,11 +333,16 @@ function SettingsPage() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Phone</Label>
+              <Label>Invoice contact phone</Label>
               <Input
+                type="tel"
                 value={company.phone}
+                placeholder="+95 ..."
                 onChange={(e) => setCompany({ ...company, phone: e.target.value })}
               />
+              <p className="text-xs text-muted-foreground">
+                Shown with the business address on generated invoices.
+              </p>
             </div>
             <div className="space-y-2">
               <Label>Email</Label>

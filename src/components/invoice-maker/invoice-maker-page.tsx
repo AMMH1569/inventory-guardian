@@ -157,6 +157,8 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     save: saveToHistory,
     update: updateHistoryRecord,
     remove: removeFromHistory,
+    error: historyError,
+    isLoading: historyLoading,
   } = useInvoiceHistory(businessType);
   const runListPaymentMethods = useServerFn(listInvoicePaymentMethods);
   const runAddPaymentMethod = useServerFn(addInvoicePaymentMethod);
@@ -423,17 +425,34 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       if (!res.ok) {
         if (res.invoice) {
           setInvoice(res.invoice);
-          if (editingHistoryId) updateHistoryRecord(editingHistoryId, res.invoice);
+          if (editingHistoryId) {
+            try {
+              await updateHistoryRecord(editingHistoryId, res.invoice);
+            } catch (error) {
+              toast.error(
+                error instanceof Error ? error.message : "Could not update shared invoice history",
+              );
+            }
+          }
         }
         toast.error(res.error);
         return;
       }
       const finalInvoice = res.invoice;
 
-      if (editingHistoryId) {
-        updateHistoryRecord(editingHistoryId, finalInvoice);
-      } else {
-        saveToHistory(finalInvoice);
+      try {
+        if (editingHistoryId) {
+          await updateHistoryRecord(editingHistoryId, finalInvoice);
+        } else {
+          await saveToHistory(finalInvoice);
+        }
+      } catch (error) {
+        toast.error(
+          `Inventory was updated, but the invoice could not be saved to shared history: ${
+            error instanceof Error ? error.message : "Unknown error"
+          }`,
+        );
+        return;
       }
 
       let imageSaveError: unknown = null;
@@ -1101,6 +1120,8 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
             records={records}
             businessType={businessType}
             busy={busy}
+            loading={historyLoading}
+            error={historyError}
             onView={viewFromHistory}
             onEdit={editFromHistory}
             onDeleteRequest={(r) => setRecordToDelete(r)}
@@ -1171,9 +1192,13 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                     toast.error(res.error);
                     return;
                   }
-                  removeFromHistory(record.id);
+                  await removeFromHistory(record.id);
                   toast.success("The invoice has been deleted.");
                   setRecordToDelete(null);
+                } catch (error) {
+                  toast.error(
+                    error instanceof Error ? error.message : "Could not delete invoice history",
+                  );
                 } finally {
                   setSaving(false);
                 }
@@ -1341,6 +1366,8 @@ function HistoryPanel({
   records,
   businessType,
   busy,
+  loading,
+  error,
   onView,
   onEdit,
   onDeleteRequest,
@@ -1350,6 +1377,8 @@ function HistoryPanel({
   records: HistoryRecord[];
   businessType: InvoiceBusinessType;
   busy: boolean;
+  loading: boolean;
+  error: Error | null;
   onView: (r: HistoryRecord) => void;
   onEdit: (r: HistoryRecord) => void;
   onDeleteRequest: (r: HistoryRecord) => void;
@@ -1417,6 +1446,15 @@ function HistoryPanel({
           {businessType} Invoice History
         </h2>
       </div>
+
+      {error ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-md border border-destructive/40 bg-card p-3 text-sm text-destructive"
+        >
+          Could not load shared invoice history: {error.message}
+        </p>
+      ) : null}
 
       {/* Filters */}
       <div className="mb-6 grid grid-cols-1 gap-3 rounded-2xl bg-card p-4 shadow-lg sm:grid-cols-2 lg:grid-cols-4">
@@ -1512,7 +1550,11 @@ function HistoryPanel({
       </div>
 
       {/* Records */}
-      {typeRecords.length === 0 ? (
+      {loading ? (
+        <p className="rounded-2xl bg-card p-10 text-center text-sm text-muted-foreground shadow-lg">
+          Loading shared invoice history...
+        </p>
+      ) : error ? null : typeRecords.length === 0 ? (
         <p className="rounded-2xl bg-card p-10 text-center text-sm text-muted-foreground shadow-lg">
           No {businessType} invoice history yet.
         </p>
