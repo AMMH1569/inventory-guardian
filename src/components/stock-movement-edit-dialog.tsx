@@ -24,7 +24,6 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { Currency } from "@/lib/inventory";
 import { CURRENCIES, CURRENCY_LABELS } from "@/lib/inventory";
-import type { Unit } from "@/lib/invoice-maker/units";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 
@@ -33,7 +32,7 @@ type Product = {
   id: string;
   name: string;
   sku: string;
-  unit: Unit;
+  unit: Database["public"]["Tables"]["products"]["Row"]["unit"];
   current_stock: number;
   archived_at: string | null;
 };

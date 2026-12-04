@@ -86,7 +86,7 @@ export const addInvoicePaymentMethod = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.from("system_settings").insert({
       key: `invoice_payment_method:${data.id}`,
-      value: data as Json,
+      value: data as NonNullable<Json>,
       updated_by: context.userId,
     });
     if (error) throw new Error(`Could not save payment method: ${error.message}`);
@@ -102,7 +102,7 @@ export const saveInvoicePaymentMethods = createServerFn({ method: "POST" })
     const { error } = await supabaseAdmin.from("system_settings").upsert(
       data.map((method) => ({
         key: `invoice_payment_method:${method.id}`,
-        value: method as Json,
+        value: method as NonNullable<Json>,
         updated_by: context.userId,
       })),
       { onConflict: "key" },
