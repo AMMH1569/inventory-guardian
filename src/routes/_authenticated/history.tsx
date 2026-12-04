@@ -85,10 +85,22 @@ type MovementUnitSource = Pick<
 function getMovementUnit(
   movement: MovementUnitSource,
   invoiceUnits: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  bottleProductIds: ReadonlySet<string>,
+  currentProductUnit?: string,
+  productCategory?: string,
 ) {
   if (movement.source === "invoice" && movement.source_reference) {
     const invoiceUnit = invoiceUnits.get(movement.source_reference)?.get(movement.product_id);
     if (invoiceUnit) return invoiceUnit;
+  }
+  if (
+    currentProductUnit === "bottle" ||
+    bottleProductIds.has(movement.product_id) ||
+    /\b(liquor|alcohol|wine|beer|whisk(?:y|e)y|spirits?|brandy|rum|vodka|gin)\b/i.test(
+      productCategory ?? "",
+    )
+  ) {
+    return "bottle";
   }
   return movement.unit;
 }
@@ -121,7 +133,7 @@ function HistoryPage() {
       const [movementsRes, profilesRes] = await Promise.all([
         supabase
           .from("stock_movements")
-          .select("*, products(name, sku), shops(name)")
+          .select("*, products(name, sku, unit, category:categories(name)), shops(name)")
           .order("movement_date", { ascending: false })
           .order("created_at", { ascending: false })
           .limit(2000),
@@ -190,18 +202,21 @@ function HistoryPage() {
 
   const invoiceUnits = useMemo(() => {
     const unitsByReference = new Map<string, Map<string, string>>();
+    const bottleProductIds = new Set<string>();
     for (const record of invoiceRecords) {
       const reference = record.invoice.inventoryReference;
-      if (!reference) continue;
-      const unitsByProduct = new Map<string, string>();
+      const unitsByProduct = reference ? new Map<string, string>() : null;
       for (const item of record.invoice.items) {
         if (item.inventoryProductId && item.unit) {
-          unitsByProduct.set(item.inventoryProductId, item.unit);
+          unitsByProduct?.set(item.inventoryProductId, item.unit);
+          if (record.invoice.businessType === "liquor" && item.unit === "bottle") {
+            bottleProductIds.add(item.inventoryProductId);
+          }
         }
       }
-      unitsByReference.set(reference, unitsByProduct);
+      if (reference && unitsByProduct) unitsByReference.set(reference, unitsByProduct);
     }
-    return unitsByReference;
+    return { byReference: unitsByReference, bottleProductIds };
   }, [invoiceRecords]);
 
   const rows = useMemo(() => {
@@ -216,7 +231,17 @@ function HistoryPage() {
         }
       }
       if (product !== ALL && m.product_id !== product) return false;
-      if (unit !== ALL && getMovementUnit(m, invoiceUnits) !== unit) return false;
+      if (
+        unit !== ALL &&
+        getMovementUnit(
+          m,
+          invoiceUnits.byReference,
+          invoiceUnits.bottleProductIds,
+          m.products?.unit,
+          m.products?.category?.name,
+        ) !== unit
+      )
+        return false;
       if (direction !== ALL && m.direction !== direction) return false;
       if (payment !== ALL && m.payment_status !== payment) return false;
       if (admin !== ALL && (m.profiles as { email?: string } | null)?.email !== admin) return false;
@@ -234,7 +259,13 @@ function HistoryPage() {
       product: m.products?.name ?? "",
       sku: m.products?.sku ?? "",
       quantity: m.quantity,
-      unit: getMovementUnit(m, invoiceUnits),
+      unit: getMovementUnit(
+        m,
+        invoiceUnits.byReference,
+        invoiceUnits.bottleProductIds,
+        m.products?.unit,
+        m.products?.category?.name,
+      ),
       direction: m.direction,
       shop: m.shops?.name ?? m.customer_name ?? "",
       currency: m.currency,
@@ -487,7 +518,14 @@ function HistoryPage() {
                     <TableCell className="font-medium">{m.products?.name ?? "—"}</TableCell>
                     <TableCell className="text-right">
                       {m.direction === "IN" ? "+" : "−"}
-                      {m.quantity} {getMovementUnit(m, invoiceUnits)}
+                      {m.quantity}{" "}
+                      {getMovementUnit(
+                        m,
+                        invoiceUnits.byReference,
+                        invoiceUnits.bottleProductIds,
+                        m.products?.unit,
+                        m.products?.category?.name,
+                      )}
                     </TableCell>
                     <TableCell>{m.shops?.name ?? m.customer_name ?? "—"}</TableCell>
                     <TableCell className="text-right">{money(m.unit_price, m.currency)}</TableCell>
