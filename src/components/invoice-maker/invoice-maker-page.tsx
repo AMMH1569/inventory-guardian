@@ -41,6 +41,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -191,6 +192,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   const [recordToDelete, setRecordToDelete] = useState<HistoryRecord | null>(null);
   const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [manualSavePages, setManualSavePages] = useState<File[] | null>(null);
 
   const paymentMethodsQuery = useQuery({
     queryKey: ["invoice-payment-methods"],
@@ -456,9 +458,13 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       }
 
       let imageSaveError: unknown = null;
+      let imageSaveResult: Awaited<ReturnType<typeof generateInvoiceImage>> | null = null;
       try {
         if (!printRef.current) throw new Error("The invoice preview is not ready.");
-        await generateInvoiceImage(printRef.current, finalInvoice);
+        imageSaveResult = await generateInvoiceImage(printRef.current, finalInvoice);
+        if (imageSaveResult.action === "manual-save") {
+          setManualSavePages(imageSaveResult.pages ?? []);
+        }
       } catch (error) {
         imageSaveError = error;
         console.error("Invoice image export failed", error);
@@ -485,9 +491,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
             createFreshInvoice(nextSettings, company, paymentMethods, staffCode, businessType),
           );
         } catch (error) {
-          const imageStatus = imageSaveError
-            ? " The invoice image could not be downloaded."
-            : " The invoice image was downloaded.";
+          const imageStatus = getImageSaveStatus(imageSaveResult, imageSaveError);
           toast.error(
             `Invoice saved to history.${imageStatus} The next invoice number could not be updated: ${
               error instanceof Error ? error.message : "Unknown error"
@@ -500,7 +504,17 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         }
       }
       if (imageSaveError) {
-        toast.error("Invoice saved to history, but its image could not be downloaded.");
+        toast.error(`Invoice saved to history.${getImageSaveStatus(null, imageSaveError)}`);
+      } else if (imageSaveResult?.action === "shared") {
+        toast.success(
+          "Invoice saved to history and shared. Choose Save Image in the share sheet to add it to Photos.",
+        );
+      } else if (imageSaveResult?.action === "manual-save") {
+        toast.success(
+          "Invoice saved to history. Press and hold each image, then choose Save Image to add it to Photos.",
+        );
+      } else if (imageSaveResult?.action === "cancelled") {
+        toast.success("Invoice saved to history. Image sharing was canceled.");
       } else {
         toast.success("Invoice saved to history and image downloaded.");
       }
@@ -597,9 +611,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                     ))}
                   </SelectContent>
                 </Select>
-                {invoice.items.some(
-                  (item) => item.inventoryProductId && item.unit === "bottle",
-                ) ? (
+                {invoice.items.some((item) => item.inventoryProductId && item.unit === "bottle") ? (
                   <p className="text-xs text-muted-foreground">
                     Bottle prices use the formula; all invoice items share MMK.
                   </p>
@@ -1192,7 +1204,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                     toast.error(res.error);
                     return;
                   }
-                  await removeFromHistory(record.id);
+                  await removeFromHistory(record.id, record.invoice.businessType ?? businessType);
                   toast.success("The invoice has been deleted.");
                   setRecordToDelete(null);
                 } catch (error) {
@@ -1209,7 +1221,63 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <InvoiceImageFallbackDialog
+        files={manualSavePages}
+        onClose={() => setManualSavePages(null)}
+      />
     </div>
+  );
+}
+
+function getImageSaveStatus(
+  result: Awaited<ReturnType<typeof generateInvoiceImage>> | null,
+  error: unknown,
+) {
+  if (error) return " Its image could not be shared or downloaded.";
+  if (result?.action === "shared") return " Its images were shared.";
+  if (result?.action === "manual-save")
+    return " Its images are ready to save to Photos by pressing and holding each image.";
+  if (result?.action === "cancelled") return " Image sharing was canceled.";
+  return " Its image was downloaded.";
+}
+
+function InvoiceImageFallbackDialog({
+  files,
+  onClose,
+}: {
+  files: File[] | null;
+  onClose: () => void;
+}) {
+  const [images, setImages] = useState<{ name: string; url: string }[]>([]);
+
+  useEffect(() => {
+    const urls = (files ?? []).map((file) => ({ name: file.name, url: URL.createObjectURL(file) }));
+    setImages(urls);
+    return () => urls.forEach(({ url }) => URL.revokeObjectURL(url));
+  }, [files]);
+
+  return (
+    <Dialog open={files !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Save invoice images</DialogTitle>
+          <DialogDescription>
+            Press and hold each image, then choose Save Image or Add to Photos. Each invoice page is
+            shown separately.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          {images.map((image) => (
+            <img
+              key={image.name}
+              src={image.url}
+              alt={image.name}
+              className="mx-auto h-auto max-w-full rounded-md border"
+            />
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1386,6 +1454,9 @@ function HistoryPanel({
   onBack: () => void;
 }) {
   const [dateFilter, setDateFilter] = useState<DateFilter>("all");
+  const [businessTypeFilter, setBusinessTypeFilter] = useState<InvoiceBusinessType | "all">(
+    businessType,
+  );
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [monthYear, setMonthYear] = useState("");
@@ -1393,8 +1464,13 @@ function HistoryPanel({
   const [unitFilter, setUnitFilter] = useState("all");
 
   const typeRecords = useMemo(
-    () => records.filter((record) => (record.invoice.businessType ?? "cargo") === businessType),
-    [records, businessType],
+    () =>
+      records.filter(
+        (record) =>
+          businessTypeFilter === "all" ||
+          (record.invoice.businessType ?? "cargo") === businessTypeFilter,
+      ),
+    [records, businessTypeFilter],
   );
   const filtered = useMemo(() => {
     return typeRecords
@@ -1443,8 +1519,28 @@ function HistoryPanel({
           <ArrowLeft className="mr-2 h-3.5 w-3.5" /> Back
         </Button>
         <h2 className="text-xl font-bold capitalize text-preview-foreground">
-          {businessType} Invoice History
+          {businessTypeFilter === "all" ? "All" : businessTypeFilter} Invoice History
         </h2>
+      </div>
+
+      <div
+        role="group"
+        aria-label="Filter invoice history by business"
+        className="mb-5 inline-flex rounded-lg bg-card p-1 shadow-lg"
+      >
+        {(["all", "cargo", "liquor"] as const).map((type) => (
+          <Button
+            key={type}
+            type="button"
+            size="sm"
+            variant={businessTypeFilter === type ? "default" : "ghost"}
+            className="capitalize"
+            aria-pressed={businessTypeFilter === type}
+            onClick={() => setBusinessTypeFilter(type)}
+          >
+            {type === "all" ? "All" : type}
+          </Button>
+        ))}
       </div>
 
       {error ? (
@@ -1556,7 +1652,7 @@ function HistoryPanel({
         </p>
       ) : error ? null : typeRecords.length === 0 ? (
         <p className="rounded-2xl bg-card p-10 text-center text-sm text-muted-foreground shadow-lg">
-          No {businessType} invoice history yet.
+          No {businessTypeFilter === "all" ? "" : `${businessTypeFilter} `}invoice history yet.
         </p>
       ) : filtered.length === 0 ? (
         <p className="rounded-2xl bg-card p-10 text-center text-sm text-muted-foreground shadow-lg">

@@ -5,6 +5,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database, Json } from "@/integrations/supabase/types";
 
 const businessTypeSchema = z.enum(["cargo", "liquor"]);
+const businessTypeFilterSchema = z.enum(["cargo", "liquor", "all"]);
 const invoiceDataSchema = z
   .record(z.string(), z.unknown())
   .refine(
@@ -33,19 +34,21 @@ async function requireInvoiceHistoryAccess(context: {
 
 export const listInvoiceHistory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) => z.object({ businessType: businessTypeSchema }).parse(input))
+  .validator((input: unknown) => z.object({ businessType: businessTypeFilterSchema }).parse(input))
   .handler(async ({ data, context }) => {
     await requireInvoiceHistoryAccess(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const records: Database["public"]["Tables"]["invoice_history"]["Row"][] = [];
     for (let offset = 0; ; offset += 1000) {
-      const { data: batch, error } = await supabaseAdmin
+      let query = supabaseAdmin
         .from("invoice_history")
         .select("id, business_type, invoice_data, saved_at")
-        .eq("business_type", data.businessType)
         .order("saved_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(offset, offset + 999);
+        .order("id", { ascending: false });
+      if (data.businessType !== "all") {
+        query = query.eq("business_type", data.businessType);
+      }
+      const { data: batch, error } = await query.range(offset, offset + 999);
       if (error) throw new Error(`Could not load invoice history: ${error.message}`);
       records.push(...(batch ?? []));
       if (!batch || batch.length < 1000) return records;
@@ -114,7 +117,9 @@ export const saveInvoiceHistoryRecord = createServerFn({ method: "POST" })
         {
           id: data.id,
           business_type: data.businessType,
-          invoice_data: JSON.parse(JSON.stringify(data.invoice)) as NonNullable<Json>,
+          invoice_data: JSON.parse(
+            JSON.stringify({ ...data.invoice, businessType: data.businessType }),
+          ) as NonNullable<Json>,
           saved_at: new Date().toISOString(),
         },
         { onConflict: "id" },

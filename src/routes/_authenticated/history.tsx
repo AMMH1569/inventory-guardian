@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import { Download, FileJson, Printer } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, Eye, FileJson, Printer, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -18,6 +19,23 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Table,
   TableBody,
   TableCell,
@@ -26,7 +44,17 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { downloadBlob, formatDate, formatDateTime, money, toCsv } from "@/lib/inventory";
-import { UNITS } from "@/lib/invoice-maker/invoice-pdf";
+import {
+  computeTotals,
+  formatMoney,
+  generateInvoicePdf,
+  UNITS,
+  type InvoiceBusinessType,
+} from "@/lib/invoice-maker/invoice-pdf";
+import { InvoicePaper } from "@/components/invoice-maker/invoice-paper";
+import { useInvoiceSettings } from "@/lib/invoice-maker/invoice-settings";
+import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
+import { reverseInvoiceInventory } from "@/lib/invoice-maker/inventory-sync";
 
 export const Route = createFileRoute("/_authenticated/history")({
   head: () => ({
@@ -48,6 +76,18 @@ export const Route = createFileRoute("/_authenticated/history")({
 const ALL = "all";
 
 function HistoryPage() {
+  const {
+    records: invoiceRecords,
+    isLoading: invoicesLoading,
+    error: invoicesError,
+    remove,
+  } = useInvoiceHistory("cargo");
+  const { settings: invoiceSettings } = useInvoiceSettings();
+  const [invoiceToView, setInvoiceToView] = useState<HistoryRecord | null>(null);
+  const [invoiceToDelete, setInvoiceToDelete] = useState<HistoryRecord | null>(null);
+  const [invoiceToDownload, setInvoiceToDownload] = useState<HistoryRecord | null>(null);
+  const [deletingInvoice, setDeletingInvoice] = useState(false);
+  const invoicePdfRef = useRef<HTMLDivElement>(null);
   const [date, setDate] = useState("");
   const [month, setMonth] = useState("");
   const [shop, setShop] = useState(ALL);
@@ -183,6 +223,45 @@ function HistoryPage() {
     setPayment(ALL);
   };
 
+  useEffect(() => {
+    if (!invoiceToDownload) return;
+    const node = invoicePdfRef.current;
+    if (!node) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        await generateInvoicePdf(node, invoiceToDownload.invoice);
+      } catch (error) {
+        console.error("Invoice history PDF export failed", error);
+        if (!cancelled) toast.error("Could not export this invoice PDF. Please try again.");
+      } finally {
+        if (!cancelled) setInvoiceToDownload(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [invoiceToDownload]);
+
+  const deleteInvoice = async (record: HistoryRecord) => {
+    setDeletingInvoice(true);
+    try {
+      const reversed = await reverseInvoiceInventory(record.invoice);
+      if (!reversed.ok) {
+        toast.error(reversed.error);
+        return;
+      }
+      const businessType: InvoiceBusinessType = record.invoice.businessType ?? "cargo";
+      await remove(record.id, businessType);
+      setInvoiceToDelete(null);
+      toast.success("The invoice has been deleted.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete invoice history");
+    } finally {
+      setDeletingInvoice(false);
+    }
+  };
+
   return (
     <>
       <PageHeader
@@ -227,6 +306,7 @@ function HistoryPage() {
         <TabsList className="mb-4">
           <TabsTrigger value="movements">Stock movements</TabsTrigger>
           <TabsTrigger value="audit">Audit log</TabsTrigger>
+          <TabsTrigger value="invoices">Invoices</TabsTrigger>
         </TabsList>
 
         <TabsContent value="movements">
@@ -437,7 +517,173 @@ function HistoryPage() {
             </Table>
           </div>
         </TabsContent>
+
+        <TabsContent value="invoices">
+          {invoicesError ? (
+            <p
+              role="alert"
+              className="mb-3 rounded-md border border-destructive/40 p-3 text-sm text-destructive"
+            >
+              Could not load invoice history: {invoicesError.message}
+            </p>
+          ) : null}
+          <div className="panel overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Invoice number</TableHead>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Customer name</TableHead>
+                  <TableHead>Business</TableHead>
+                  <TableHead>Currency &amp; total</TableHead>
+                  <TableHead>Staff code</TableHead>
+                  <TableHead>Payment</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {invoicesLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                      Loading invoices…
+                    </TableCell>
+                  </TableRow>
+                ) : invoiceRecords.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                      No invoices saved yet.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  invoiceRecords.map((record) => {
+                    const businessType = record.invoice.businessType ?? "cargo";
+                    const totals = computeTotals(record.invoice);
+                    return (
+                      <TableRow key={record.id}>
+                        <TableCell className="font-medium">
+                          {record.invoice.invoiceNumber || "—"}
+                        </TableCell>
+                        <TableCell>{formatDate(record.invoice.date || record.savedAt)}</TableCell>
+                        <TableCell>{record.invoice.toName || "—"}</TableCell>
+                        <TableCell>
+                          <Badge variant={businessType === "cargo" ? "default" : "secondary"}>
+                            {businessType === "cargo" ? "Cargo" : "Liquor"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {record.invoice.currency}{" "}
+                          {formatMoney(totals.total, record.invoice.currency)}
+                        </TableCell>
+                        <TableCell className="font-mono">
+                          {record.invoice.staffCode || "—"}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              record.invoice.paymentStatus === "paid" ? "default" : "destructive"
+                            }
+                          >
+                            {record.invoice.paymentStatus === "paid" ? "Paid" : "Unpaid"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              aria-label={`View invoice ${record.invoice.invoiceNumber}`}
+                              onClick={() => setInvoiceToView(record)}
+                            >
+                              <Eye className="size-4" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              aria-label={`Download PDF for invoice ${record.invoice.invoiceNumber}`}
+                              disabled={invoiceToDownload !== null}
+                              onClick={() => setInvoiceToDownload(record)}
+                            >
+                              <Download className="size-4" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-destructive hover:text-destructive"
+                              aria-label={`Delete invoice ${record.invoice.invoiceNumber}`}
+                              onClick={() => setInvoiceToDelete(record)}
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </TabsContent>
       </Tabs>
+
+      <Dialog
+        open={invoiceToView !== null}
+        onOpenChange={(open) => !open && setInvoiceToView(null)}
+      >
+        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Invoice {invoiceToView?.invoice.invoiceNumber}</DialogTitle>
+            <DialogDescription>Saved invoice details and printable layout.</DialogDescription>
+          </DialogHeader>
+          {invoiceToView ? (
+            <div className="overflow-x-auto">
+              <InvoicePaper invoice={invoiceToView.invoice} settings={invoiceSettings} />
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={invoiceToDelete !== null}
+        onOpenChange={(open) => !open && !deletingInvoice && setInvoiceToDelete(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete invoice?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes invoice{" "}
+              <span className="font-semibold text-foreground">
+                {invoiceToDelete?.invoice.invoiceNumber}
+              </span>{" "}
+              from history and reverses its inventory changes.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingInvoice}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deletingInvoice}
+              onClick={(event) => {
+                event.preventDefault();
+                if (invoiceToDelete) void deleteInvoice(invoiceToDelete);
+              }}
+            >
+              {deletingInvoice ? "Deleting…" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {invoiceToDownload ? (
+        <div className="invoice-print-root no-print" aria-hidden>
+          <InvoicePaper
+            ref={invoicePdfRef}
+            invoice={invoiceToDownload.invoice}
+            settings={invoiceSettings}
+            mode="print"
+          />
+        </div>
+      ) : null}
     </>
   );
 }

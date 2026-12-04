@@ -280,7 +280,14 @@ export async function generateInvoicePdf(node: HTMLElement, invoice: Invoice) {
   doc.save(`Invoice-${invoice.invoiceNumber || "draft"}.pdf`);
 }
 
-/** Downloads invoice PNG files directly without opening a device share sheet. */
+export type InvoiceImageExportResult = {
+  pageCount: number;
+  format: "png" | "zip";
+  action: "shared" | "downloaded" | "cancelled" | "manual-save";
+  pages?: File[];
+};
+
+/** Shares invoice PNG files when available, otherwise downloads or exposes them for manual saving. */
 export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) {
   const { default: html2canvas } = await import("html2canvas-pro");
   const bounds = node.getBoundingClientRect();
@@ -320,18 +327,53 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
     }
   }
 
+  if (
+    typeof navigator.share === "function" &&
+    typeof navigator.canShare === "function" &&
+    navigator.canShare({ files: pages })
+  ) {
+    try {
+      await navigator.share({
+        title: `Invoice ${invoice.invoiceNumber || ""}`,
+        files: pages,
+      });
+      return { pageCount, format: "png", action: "shared" } satisfies InvoiceImageExportResult;
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        return { pageCount, format: "png", action: "cancelled" } satisfies InvoiceImageExportResult;
+      }
+      throw error;
+    }
+  }
+
+  if (isMobileDevice()) {
+    return {
+      pageCount,
+      format: "png",
+      action: "manual-save",
+      pages,
+    } satisfies InvoiceImageExportResult;
+  }
+
   if (pages.length === 1) {
     const page = pages[0];
     if (!page) throw new Error("Could not generate the invoice image.");
     downloadBlob(page, page.name);
-    return { pageCount, format: "png" as const, action: "downloaded" as const };
+    return { pageCount, format: "png", action: "downloaded" } satisfies InvoiceImageExportResult;
   }
 
   const zip = new (await import("jszip")).default();
   pages.forEach((page) => zip.file(page.name, page));
   const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
   downloadBlob(blob, `${baseName}-pages.zip`);
-  return { pageCount, format: "zip" as const, action: "downloaded" as const };
+  return { pageCount, format: "zip", action: "downloaded" } satisfies InvoiceImageExportResult;
+}
+
+function isMobileDevice() {
+  return (
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
