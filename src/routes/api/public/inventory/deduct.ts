@@ -7,7 +7,7 @@ const bodySchema = z.object({
     .array(
       z.object({
         product_id: z.string().uuid(),
-        quantity: z.number().int().positive().max(1_000_000),
+        quantity: z.number().finite().positive().max(1_000_000),
         unit_price: z.number().nonnegative().optional(),
         currency: z.string().min(1).max(8).optional(),
       }),

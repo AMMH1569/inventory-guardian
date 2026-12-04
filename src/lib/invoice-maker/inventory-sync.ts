@@ -50,10 +50,20 @@ export async function syncInvoiceInventory(
   }
 
   const linkedItems = invoice.items.filter((i) => !!i.inventoryProductId);
-  if (linkedItems.some((item) => !Number.isInteger(Number(item.quantity)) || Number(item.quantity) <= 0)) {
+  if (
+    linkedItems.some((item) => {
+      const quantity = Number(item.quantity);
+      return (
+        !Number.isFinite(quantity) ||
+        quantity <= 0 ||
+        (item.unit !== "kg" && !Number.isInteger(quantity)) ||
+        Number(quantity.toFixed(3)) !== quantity
+      );
+    })
+  ) {
     return {
       ok: false,
-      error: "Inventory-linked quantities must be whole numbers greater than zero.",
+      error: "Inventory quantities must be positive; kg quantities can use up to 3 decimal places.",
     };
   }
 

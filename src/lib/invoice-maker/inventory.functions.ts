@@ -26,16 +26,6 @@ type InvoiceAuthContext = {
   userId: string;
 };
 
-async function requireInvoiceAdmin(context: InvoiceAuthContext) {
-  const { data, error } = await context.supabase
-    .from("user_roles")
-    .select("user_id")
-    .eq("user_id", context.userId)
-    .eq("role", "admin")
-    .maybeSingle();
-  if (error || !data) throw new Error("Unauthorized: Administrator access required");
-}
-
 async function requireInvoiceStaffOrAdmin(context: InvoiceAuthContext) {
   const { data, error } = await context.supabase
     .from("user_roles")
@@ -57,7 +47,7 @@ export const listInventoryProducts = createServerFn({ method: "GET" })
 
 const lineSchema = z.object({
   product_id: z.string().min(1),
-  quantity: z.number().int().positive(),
+  quantity: z.number().finite().positive(),
   unit_price: z.number().min(0),
   currency: z.string().min(1),
 });
@@ -75,7 +65,7 @@ export const deductInventory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => deductSchema.parse(data))
   .handler(async ({ data, context }) => {
-    await requireInvoiceAdmin(context);
+    await requireInvoiceStaffOrAdmin(context);
     try {
       const { deductStock } = await server();
       return await deductStock(data);
@@ -90,7 +80,7 @@ export const reverseInventory = createServerFn({ method: "POST" })
     z.object({ invoice_reference: z.string().min(1) }).parse(data)
   )
   .handler(async ({ data, context }) => {
-    await requireInvoiceAdmin(context);
+    await requireInvoiceStaffOrAdmin(context);
     try {
       const { reverseStock } = await server();
       return await reverseStock(data.invoice_reference);
