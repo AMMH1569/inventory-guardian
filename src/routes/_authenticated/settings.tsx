@@ -573,32 +573,6 @@ function SettingsPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label>Next cargo invoice number</Label>
-              <Input
-                type="number"
-                min={1}
-                value={invoice.nextCargoInvoiceNumber}
-                onChange={(e) =>
-                  setInvoice({ ...invoice, nextCargoInvoiceNumber: Number(e.target.value) })
-                }
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Next liquor invoice number</Label>
-              <Input
-                type="number"
-                min={1}
-                value={invoice.nextLiquorInvoiceNumber}
-                onChange={(e) =>
-                  setInvoice({
-                    ...invoice,
-                    nextInvoiceNumber: Number(e.target.value),
-                    nextLiquorInvoiceNumber: Number(e.target.value),
-                  })
-                }
-              />
-            </div>
-            <div className="space-y-2">
               <Label>Default payment status</Label>
               <Select
                 value={invoice.defaultPaymentStatus}
@@ -828,8 +802,8 @@ function SettingsPage() {
             <div>
               <h2 className="text-sm font-semibold">Invoice payment methods</h2>
               <p className="text-xs text-muted-foreground">
-                Enabled accounts are grouped by account name and number on new invoices. Use
-                Display order to arrange the payment instruction lines.
+                Enabled accounts are grouped by account name and number on new invoices. Use Display
+                order to arrange the payment instruction lines.
               </p>
             </div>
             <Button type="button" size="sm" variant="outline" onClick={addPaymentMethod}>

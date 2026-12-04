@@ -681,6 +681,10 @@ export type Database = {
         Args: { _product_id: string }
         Returns: undefined
       }
+      get_next_invoice_number: {
+        Args: { _business_type: string }
+        Returns: number
+      }
       reserve_invoice_number: {
         Args: { _business_type: string }
         Returns: number

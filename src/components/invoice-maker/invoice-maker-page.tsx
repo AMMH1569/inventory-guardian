@@ -88,7 +88,10 @@ import {
 import { calculateLiquorBottlePrice } from "@/lib/liquor-pricing";
 import { InvoiceSettingsDialog } from "@/components/invoice-maker/invoice-settings-dialog";
 import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
-import { reserveInvoiceNumber } from "@/lib/invoice-maker/invoice-settings.functions";
+import {
+  getNextInvoiceNumber,
+  reserveInvoiceNumber,
+} from "@/lib/invoice-maker/invoice-settings.functions";
 import {
   InvoicePaper,
   PAPER_H,
@@ -166,6 +169,13 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   const runListPaymentMethods = useServerFn(listInvoicePaymentMethods);
   const runAddPaymentMethod = useServerFn(addInvoicePaymentMethod);
   const runReserveInvoiceNumber = useServerFn(reserveInvoiceNumber);
+  const runGetNextInvoiceNumber = useServerFn(getNextInvoiceNumber);
+  const sequenceQueryKey = ["invoice-sequence", businessType] as const;
+  const sequenceQuery = useQuery({
+    queryKey: sequenceQueryKey,
+    queryFn: () => runGetNextInvoiceNumber({ data: { businessType } }),
+    refetchInterval: 10_000,
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paymentMethodDialogOpen, setPaymentMethodDialogOpen] = useState(false);
   const [paymentMethodDraft, setPaymentMethodDraft] = useState({
@@ -231,6 +241,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     if (
       !loaded ||
       !sharedSettingsQuery.isSuccess ||
+      !sequenceQuery.isSuccess ||
       !paymentMethodsQuery.isSuccess ||
       !staffCodeQuery.isSuccess ||
       applied.current
@@ -246,7 +257,16 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       return {
         ...p,
         businessType: p.businessType ?? businessType,
-        invoiceNumber: formatInvoiceNumber(settings, businessType),
+        invoiceNumber: formatInvoiceNumber(
+          businessType === "cargo"
+            ? { ...settings, nextCargoInvoiceNumber: sequenceQuery.data }
+            : {
+                ...settings,
+                nextInvoiceNumber: sequenceQuery.data,
+                nextLiquorInvoiceNumber: sequenceQuery.data,
+              },
+          businessType,
+        ),
         currency: settings.defaultCurrency,
         taxRate: settings.defaultTaxRate,
         paymentStatus: settings.defaultPaymentStatus,
@@ -263,6 +283,8 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     businessType,
     loaded,
     sharedSettingsQuery.isSuccess,
+    sequenceQuery.isSuccess,
+    sequenceQuery.data,
     paymentMethodsQuery.isSuccess,
     staffCodeQuery.isSuccess,
     staffCodeQuery.data,
@@ -428,6 +450,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
           );
           return;
         }
+        qc.setQueryData(sequenceQueryKey, reservedNumber + 1);
         const reservedSettings: InvoiceSettings =
           businessType === "cargo"
             ? { ...settings, nextCargoInvoiceNumber: reservedNumber }
@@ -517,7 +540,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 nextLiquorInvoiceNumber: reservedNumber + 1,
               };
         try {
-          await qc.invalidateQueries({ queryKey: ["settings"] });
           setInvoice(
             createFreshInvoice(nextSettings, company, paymentMethods, staffCode, businessType),
           );
