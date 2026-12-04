@@ -344,6 +344,7 @@ function StockInPage() {
                                         toast.error("This product has an unsupported unit");
                                         return;
                                       }
+                                      const selectedUnit = product.unit;
                                       const bottlePrice =
                                         product.unit === "bottle"
                                           ? calculateLiquorBottlePrice(
@@ -365,7 +366,7 @@ function StockInPage() {
                                             ? {
                                                 ...currentItem,
                                                 product_id: product.id,
-                                                unit: product.unit,
+                                                unit: selectedUnit,
                                                 unit_price:
                                                   product.unit === "bottle"
                                                     ? (bottlePrice?.toFixed(2) ?? "")

@@ -85,7 +85,7 @@ export async function saveSharedSettings(
 
   const rows = Object.entries(values).map(([key, value]) => ({
     key,
-    value: JSON.parse(JSON.stringify(value)) as Json,
+    value: JSON.parse(JSON.stringify(value)) as NonNullable<Json>,
     updated_by: data.user.id,
   }));
   const { error } = await supabase.from("system_settings").upsert(rows, { onConflict: "key" });
