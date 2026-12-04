@@ -311,7 +311,7 @@ export type Database = {
           note: string | null
           sku: string
           status: string
-          unit: "kg" | "pcs" | "box" | "bottle" | "item" | "unit"
+          unit: string
           updated_at: string
         }
         ComputedFields: never
@@ -331,7 +331,7 @@ export type Database = {
           note?: string | null
           sku: string
           status?: string
-          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit"
+          unit?: string
           updated_at?: string
         }
         Update: {
@@ -350,7 +350,7 @@ export type Database = {
           note?: string | null
           sku?: string
           status?: string
-          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit"
+          unit?: string
           updated_at?: string
         }
         Relationships: [
@@ -510,8 +510,8 @@ export type Database = {
           source: string
           source_reference: string | null
           supplier: string | null
+          unit: string
           unit_price: number | null
-          unit: "kg" | "pcs" | "box" | "bottle" | "item" | "unit"
           updated_at: string
         }
         ComputedFields: never
@@ -541,8 +541,8 @@ export type Database = {
           source?: string
           source_reference?: string | null
           supplier?: string | null
+          unit?: string
           unit_price?: number | null
-          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit"
           updated_at?: string
         }
         Update: {
@@ -571,8 +571,8 @@ export type Database = {
           source?: string
           source_reference?: string | null
           supplier?: string | null
+          unit?: string
           unit_price?: number | null
-          unit?: "kg" | "pcs" | "box" | "bottle" | "item" | "unit"
           updated_at?: string
         }
         Relationships: [
@@ -723,6 +723,7 @@ export type Database = {
           source: string
           source_reference: string | null
           supplier: string | null
+          unit: string
           unit_price: number | null
           updated_at: string
         }
