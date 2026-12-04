@@ -53,6 +53,7 @@ import {
   computeTotals,
   formatMoney,
   formatQuantity,
+  formatQuantityWithUnit,
   generateInvoiceImage,
   generateInvoicePdf,
   hasInventoryLines,
@@ -87,6 +88,7 @@ import {
 import { calculateLiquorBottlePrice } from "@/lib/liquor-pricing";
 import { InvoiceSettingsDialog } from "@/components/invoice-maker/invoice-settings-dialog";
 import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
+import { reserveInvoiceNumber } from "@/lib/invoice-maker/invoice-settings.functions";
 import {
   InvoicePaper,
   PAPER_H,
@@ -163,6 +165,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   } = useInvoiceHistory(businessType);
   const runListPaymentMethods = useServerFn(listInvoicePaymentMethods);
   const runAddPaymentMethod = useServerFn(addInvoicePaymentMethod);
+  const runReserveInvoiceNumber = useServerFn(reserveInvoiceNumber);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paymentMethodDialogOpen, setPaymentMethodDialogOpen] = useState(false);
   const [paymentMethodDraft, setPaymentMethodDraft] = useState({
@@ -410,11 +413,34 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         toast.error("Ask an administrator to assign your staff code before saving this invoice.");
         return;
       }
-      const invoiceWithStaffCode = {
+      let invoiceWithStaffCode = {
         ...invoice,
         businessType: invoice.businessType ?? businessType,
         staffCode,
       };
+      let reservedNumber: number | null = null;
+      if (!editingHistoryId) {
+        try {
+          reservedNumber = await runReserveInvoiceNumber({ data: { businessType } });
+        } catch (error) {
+          toast.error(
+            error instanceof Error ? error.message : "Could not reserve the next invoice number",
+          );
+          return;
+        }
+        const reservedSettings: InvoiceSettings =
+          businessType === "cargo"
+            ? { ...settings, nextCargoInvoiceNumber: reservedNumber }
+            : {
+                ...settings,
+                nextInvoiceNumber: reservedNumber,
+                nextLiquorInvoiceNumber: reservedNumber,
+              };
+        invoiceWithStaffCode = {
+          ...invoiceWithStaffCode,
+          invoiceNumber: formatInvoiceNumber(reservedSettings, businessType),
+        };
+      }
 
       // Lock in a stable reference before the first attempt so retries reuse it.
       const reference = ensureReference(invoiceWithStaffCode);
@@ -441,6 +467,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         return;
       }
       const finalInvoice = res.invoice;
+      if (reservedNumber !== null) setInvoice(finalInvoice);
 
       try {
         if (editingHistoryId) {
@@ -461,6 +488,9 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       let imageSaveResult: Awaited<ReturnType<typeof generateInvoiceImage>> | null = null;
       try {
         if (!printRef.current) throw new Error("The invoice preview is not ready.");
+        if (reservedNumber !== null) {
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        }
         imageSaveResult = await generateInvoiceImage(printRef.current, finalInvoice);
         if (imageSaveResult.action === "manual-save") {
           setManualSavePages(imageSaveResult.pages ?? []);
@@ -474,19 +504,20 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         setEditingHistoryId(null);
         setInvoice(createFreshInvoice(settings, company, paymentMethods, staffCode, businessType));
       } else {
+        if (reservedNumber === null) throw new Error("Invoice number was not reserved.");
         const nextSettings: InvoiceSettings =
           businessType === "cargo"
             ? {
                 ...settings,
-                nextCargoInvoiceNumber: settings.nextCargoInvoiceNumber + 1,
+                nextCargoInvoiceNumber: reservedNumber + 1,
               }
             : {
                 ...settings,
-                nextInvoiceNumber: settings.nextLiquorInvoiceNumber + 1,
-                nextLiquorInvoiceNumber: settings.nextLiquorInvoiceNumber + 1,
+                nextInvoiceNumber: reservedNumber + 1,
+                nextLiquorInvoiceNumber: reservedNumber + 1,
               };
         try {
-          await save(nextSettings);
+          await qc.invalidateQueries({ queryKey: ["settings"] });
           setInvoice(
             createFreshInvoice(nextSettings, company, paymentMethods, staffCode, businessType),
           );
@@ -1685,6 +1716,14 @@ function HistoryPanel({
                   <p className="mt-1 truncate text-sm text-muted-foreground">
                     {r.invoice.toName || "—"} · {formatDate(r.invoice.date)} ·{" "}
                     {formatMoney(t.total, r.invoice.currency)}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {r.invoice.items
+                      .map(
+                        (item) =>
+                          `${item.description || item.productName || "Item"}: ${formatQuantityWithUnit(item)}`,
+                      )
+                      .join(" · ")}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Made by:{" "}

@@ -681,6 +681,10 @@ export type Database = {
         Args: { _product_id: string }
         Returns: undefined
       }
+      reserve_invoice_number: {
+        Args: { _business_type: string }
+        Returns: number
+      }
       record_stock_in_batch: {
         Args: {
           _carry_fee: number

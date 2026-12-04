@@ -47,6 +47,7 @@ import { downloadBlob, formatDate, formatDateTime, money, toCsv } from "@/lib/in
 import {
   computeTotals,
   formatMoney,
+  formatQuantityWithUnit,
   generateInvoicePdf,
   UNITS,
   type InvoiceBusinessType,
@@ -535,6 +536,7 @@ function HistoryPage() {
                   <TableHead>Date</TableHead>
                   <TableHead>Customer name</TableHead>
                   <TableHead>Business</TableHead>
+                  <TableHead>Item quantities</TableHead>
                   <TableHead>Currency &amp; total</TableHead>
                   <TableHead>Staff code</TableHead>
                   <TableHead>Payment</TableHead>
@@ -544,13 +546,13 @@ function HistoryPage() {
               <TableBody>
                 {invoicesLoading ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                    <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
                       Loading invoices…
                     </TableCell>
                   </TableRow>
                 ) : invoiceRecords.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                    <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
                       No invoices saved yet.
                     </TableCell>
                   </TableRow>
@@ -569,6 +571,14 @@ function HistoryPage() {
                           <Badge variant={businessType === "cargo" ? "default" : "secondary"}>
                             {businessType === "cargo" ? "Cargo" : "Liquor"}
                           </Badge>
+                        </TableCell>
+                        <TableCell className="min-w-48">
+                          {record.invoice.items
+                            .map(
+                              (item) =>
+                                `${item.description || item.productName || "Item"}: ${formatQuantityWithUnit(item)}`,
+                            )
+                            .join(" · ")}
                         </TableCell>
                         <TableCell>
                           {record.invoice.currency}{" "}

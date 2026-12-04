@@ -53,6 +53,10 @@ function parseHistory(
     const normalized = normalizeInvoice({
       ...rawInvoice,
       businessType: rawInvoice.businessType ?? missingBusinessType,
+      items: (rawInvoice.items ?? []).map((item) => ({
+        ...item,
+        unit: item.unit ?? (missingBusinessType === "liquor" ? "bottle" : "pcs"),
+      })),
     });
     if ((normalized.businessType ?? "cargo") !== businessType) return [];
     return [
@@ -107,12 +111,34 @@ function notifyOtherTabs() {
 }
 
 function toHistoryRecord(record: StoredHistoryRecord): HistoryRecord {
+  const rawInvoice = record.invoice_data as Invoice & {
+    staff_code?: unknown;
+    staffCode?: unknown;
+    created_by_code?: unknown;
+    createdByCode?: unknown;
+    madeBy?: unknown;
+  };
+  const staffCode = [
+    rawInvoice.staffCode,
+    rawInvoice.staff_code,
+    rawInvoice.created_by_code,
+    rawInvoice.createdByCode,
+    rawInvoice.madeBy,
+  ].find((value): value is string => typeof value === "string" && value.trim().length > 0);
+  const businessType = record.business_type as InvoiceBusinessType;
   return {
     id: record.id,
     savedAt: record.saved_at,
     invoice: {
-      ...normalizeInvoice(record.invoice_data as Invoice),
-      businessType: record.business_type as InvoiceBusinessType,
+      ...normalizeInvoice({
+        ...rawInvoice,
+        businessType,
+        ...(staffCode ? { staffCode } : {}),
+        items: (rawInvoice.items ?? []).map((item) => ({
+          ...item,
+          unit: item.unit ?? (businessType === "liquor" ? "bottle" : "pcs"),
+        })),
+      }),
     },
   };
 }
