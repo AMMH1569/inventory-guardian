@@ -39,7 +39,7 @@ export type BackupSettings = {
 export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
   name: "United 42 Air Cargo and Logistics",
   address: "7st/ Kha Yae Pin Ave (1), Mingalardon",
-  phone: "",
+  phone: "U9 -------- 09 978 424242\nATOM -------- 09 761 424242\nMPT -------- 09 88 171 4242",
   email: "",
   tax_id: "",
   logo_url: "/42-united-logo.jpg",

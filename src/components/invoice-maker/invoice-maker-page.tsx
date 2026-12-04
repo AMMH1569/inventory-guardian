@@ -106,7 +106,7 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 function companyDetails(company: ReturnType<typeof normalizeCompanySettings>) {
   return [
     company.address,
-    company.phone && `Phone: ${company.phone}`,
+    company.phone,
     company.email && `Email: ${company.email}`,
     company.tax_id && `Tax ID: ${company.tax_id}`,
   ]

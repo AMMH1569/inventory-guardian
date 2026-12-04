@@ -166,7 +166,8 @@ function SettingsPage() {
         throw new Error("Business name cannot exceed 200 characters");
       if (company.address.length > 500)
         throw new Error("Business address cannot exceed 500 characters");
-      if (company.phone.length > 50) throw new Error("Business phone cannot exceed 50 characters");
+      if (company.phone.length > 500)
+        throw new Error("Invoice phone details cannot exceed 500 characters");
       if (company.email.length > 254)
         throw new Error("Business email cannot exceed 254 characters");
       if (company.tax_id.length > 100) throw new Error("Tax ID cannot exceed 100 characters");
@@ -333,15 +334,17 @@ function SettingsPage() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Invoice contact phone</Label>
-              <Input
-                type="tel"
+              <Label>Invoice phone contacts</Label>
+              <Textarea
                 value={company.phone}
-                placeholder="+95 ..."
+                rows={3}
+                placeholder={
+                  "U9 -------- 09 978 424242\nATOM -------- 09 761 424242\nMPT -------- 09 88 171 4242"
+                }
                 onChange={(e) => setCompany({ ...company, phone: e.target.value })}
               />
               <p className="text-xs text-muted-foreground">
-                Shown with the business address on generated invoices.
+                Add one phone contact per line. These lines appear below the business address.
               </p>
             </div>
             <div className="space-y-2">
