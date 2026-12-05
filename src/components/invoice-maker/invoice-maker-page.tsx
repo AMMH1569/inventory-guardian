@@ -57,6 +57,7 @@ import {
   generateInvoiceImage,
   generateInvoicePdf,
   hasInventoryLines,
+  shareInvoiceImageFiles,
   type Currency,
   type Invoice,
   type InvoiceBusinessType,
@@ -206,6 +207,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [manualSavePages, setManualSavePages] = useState<File[] | null>(null);
+  const [manualSaveInvoiceNumber, setManualSaveInvoiceNumber] = useState("");
 
   const paymentMethodsQuery = useQuery({
     queryKey: ["invoice-payment-methods"],
@@ -472,6 +474,23 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         : invoiceWithStaffCode;
       if (withRef !== invoice) setInvoice(withRef);
 
+      let imageSaveError: unknown = null;
+      let imageSaveResult: Awaited<ReturnType<typeof generateInvoiceImage>> | null = null;
+      try {
+        if (!printRef.current) throw new Error("The invoice preview is not ready.");
+        if (withRef !== invoice) {
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        }
+        imageSaveResult = await generateInvoiceImage(printRef.current, withRef);
+        if (imageSaveResult.action === "manual-save") {
+          setManualSavePages(imageSaveResult.pages ?? []);
+          setManualSaveInvoiceNumber(withRef.invoiceNumber);
+        }
+      } catch (error) {
+        imageSaveError = error;
+        console.error("Invoice image export failed", error);
+      }
+
       const res = await syncInvoiceInventory(withRef, { isEdit: !!editingHistoryId });
       if (!res.ok) {
         if (res.invoice) {
@@ -505,22 +524,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
           }`,
         );
         return;
-      }
-
-      let imageSaveError: unknown = null;
-      let imageSaveResult: Awaited<ReturnType<typeof generateInvoiceImage>> | null = null;
-      try {
-        if (!printRef.current) throw new Error("The invoice preview is not ready.");
-        if (reservedNumber !== null) {
-          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        }
-        imageSaveResult = await generateInvoiceImage(printRef.current, finalInvoice);
-        if (imageSaveResult.action === "manual-save") {
-          setManualSavePages(imageSaveResult.pages ?? []);
-        }
-      } catch (error) {
-        imageSaveError = error;
-        console.error("Invoice image export failed", error);
       }
 
       if (editingHistoryId) {
@@ -649,9 +652,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 <Select
                   value={invoice.currency}
                   onValueChange={(v) => set("currency", v as Currency)}
-                  disabled={invoice.items.some(
-                    (item) => item.inventoryProductId && item.unit === "bottle",
-                  )}
                 >
                   <SelectTrigger className="h-10">
                     <SelectValue />
@@ -666,7 +666,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 </Select>
                 {invoice.items.some((item) => item.inventoryProductId && item.unit === "bottle") ? (
                   <p className="text-xs text-muted-foreground">
-                    Bottle prices use the formula; all invoice items share MMK.
+                    Bottle rates use the MMK formula. Currency remains editable.
                   </p>
                 ) : null}
               </div>
@@ -1276,7 +1276,11 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       </AlertDialog>
       <InvoiceImageFallbackDialog
         files={manualSavePages}
-        onClose={() => setManualSavePages(null)}
+        invoiceNumber={manualSaveInvoiceNumber}
+        onClose={() => {
+          setManualSavePages(null);
+          setManualSaveInvoiceNumber("");
+        }}
       />
     </div>
   );
@@ -1296,12 +1300,15 @@ function getImageSaveStatus(
 
 function InvoiceImageFallbackDialog({
   files,
+  invoiceNumber,
   onClose,
 }: {
   files: File[] | null;
+  invoiceNumber: string;
   onClose: () => void;
 }) {
   const [images, setImages] = useState<{ name: string; url: string }[]>([]);
+  const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     const urls = (files ?? []).map((file) => ({ name: file.name, url: URL.createObjectURL(file) }));
@@ -1319,6 +1326,28 @@ function InvoiceImageFallbackDialog({
             shown separately.
           </DialogDescription>
         </DialogHeader>
+        <Button
+          type="button"
+          disabled={sharing || !files?.length}
+          onClick={async () => {
+            if (!files?.length) return;
+            setSharing(true);
+            try {
+              await shareInvoiceImageFiles(files, invoiceNumber);
+              toast.success("Choose Save Image in the share sheet to add the invoice to Photos.");
+              onClose();
+            } catch (error) {
+              if (error instanceof Error && error.name === "AbortError") return;
+              toast.error(
+                error instanceof Error ? error.message : "Could not open the photo share sheet.",
+              );
+            } finally {
+              setSharing(false);
+            }
+          }}
+        >
+          {sharing ? "Opening share sheet…" : "Share / Save to Photos"}
+        </Button>
         <div className="space-y-4">
           {images.map((image) => (
             <img

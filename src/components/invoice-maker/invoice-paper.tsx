@@ -163,6 +163,12 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           </p>
           <p className="text-sm font-semibold">{formatDate(invoice.date)}</p>
         </div>
+        <div>
+          <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
+            Staff Code
+          </p>
+          <p className="text-sm font-semibold">{invoice.staffCode || "—"}</p>
+        </div>
       </div>
 
       {/* Line items */}

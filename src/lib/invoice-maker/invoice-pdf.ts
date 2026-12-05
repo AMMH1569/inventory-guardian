@@ -287,6 +287,29 @@ export type InvoiceImageExportResult = {
   pages?: File[];
 };
 
+export async function shareInvoiceImageFiles(pages: File[], invoiceNumber: string) {
+  if (
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function" ||
+    !navigator.canShare({ files: pages })
+  ) {
+    throw new Error("This browser cannot open the photo share sheet. Press and hold an image to save it.");
+  }
+  await navigator.share({ title: `Invoice ${invoiceNumber}`, files: pages });
+}
+
+function canShareInvoiceImages(pages: File[]) {
+  try {
+    return (
+      typeof navigator.share === "function" &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({ files: pages })
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Shares invoice PNG files when available, otherwise downloads or exposes them for manual saving. */
 export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) {
   const { default: html2canvas } = await import("html2canvas-pro");
@@ -327,20 +350,21 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
     }
   }
 
-  if (
-    typeof navigator.share === "function" &&
-    typeof navigator.canShare === "function" &&
-    navigator.canShare({ files: pages })
-  ) {
+  if (canShareInvoiceImages(pages)) {
     try {
-      await navigator.share({
-        title: `Invoice ${invoice.invoiceNumber || ""}`,
-        files: pages,
-      });
+      await shareInvoiceImageFiles(pages, invoice.invoiceNumber || "");
       return { pageCount, format: "png", action: "shared" } satisfies InvoiceImageExportResult;
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         return { pageCount, format: "png", action: "cancelled" } satisfies InvoiceImageExportResult;
+      }
+      if (isMobileDevice()) {
+        return {
+          pageCount,
+          format: "png",
+          action: "manual-save",
+          pages,
+        } satisfies InvoiceImageExportResult;
       }
       throw error;
     }
