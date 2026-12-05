@@ -24,6 +24,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { Currency } from "@/lib/inventory";
 import { CURRENCIES, CURRENCY_LABELS } from "@/lib/inventory";
+import { getInventoryProductUnit } from "@/lib/invoice-maker/units";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 
@@ -35,6 +36,7 @@ type Product = {
   unit: Database["public"]["Tables"]["products"]["Row"]["unit"];
   current_stock: number;
   archived_at: string | null;
+  category?: { name: string } | null;
 };
 type Shop = { id: string; name: string };
 
@@ -205,8 +207,10 @@ export function StockMovementEditDialog({
                     .filter((product) => !product.archived_at || product.id === movement.product_id)
                     .map((product) => (
                       <SelectItem key={product.id} value={product.id}>
-                        {product.name} · {product.sku} · {product.current_stock} {product.unit} in
-                        stock
+                        {product.name} · {product.sku} · {product.current_stock}{" "}
+                        {getInventoryProductUnit(product.unit, product.category?.name) ??
+                          product.unit}{" "}
+                        in stock
                       </SelectItem>
                     ))}
                 </SelectContent>
@@ -242,7 +246,13 @@ export function StockMovementEditDialog({
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="edit-movement-quantity">
-                  Quantity / {selectedProduct?.unit ?? movement.unit}
+                  Quantity /{" "}
+                  {selectedProduct
+                    ? (getInventoryProductUnit(
+                        selectedProduct.unit,
+                        selectedProduct.category?.name,
+                      ) ?? movement.unit)
+                    : movement.unit}
                 </Label>
                 <Input
                   id="edit-movement-quantity"

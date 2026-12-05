@@ -39,7 +39,13 @@ import { StockMovementEditDialog } from "@/components/stock-movement-edit-dialog
 import { normalizeInventoryDefaults, useSharedSettings } from "@/lib/shared-settings";
 import { calculateLiquorBottlePrice } from "@/lib/liquor-pricing";
 import { getCurrentStaffCode } from "@/lib/staff-code";
-import { DEFAULT_UNIT, isUnit, UNITS, type Unit } from "@/lib/invoice-maker/units";
+import {
+  DEFAULT_UNIT,
+  getInventoryProductUnit,
+  isUnit,
+  UNITS,
+  type Unit,
+} from "@/lib/invoice-maker/units";
 
 export const Route = createFileRoute("/_authenticated/stock-in")({
   head: () => ({
@@ -110,7 +116,9 @@ function StockInPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
-        .select("id, name, sku, unit, current_stock, cost_amount, archived_at")
+        .select(
+          "id, name, sku, unit, current_stock, cost_amount, archived_at, category:categories(name)",
+        )
         .order("name");
       if (error) throw error;
       return data;
@@ -122,7 +130,7 @@ function StockInPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("stock_movements")
-        .select("*, products(name, sku)")
+        .select("*, products(name, sku, unit, category:categories(name))")
         .eq("direction", "IN")
         .is("deleted_at", null)
         .order("created_at", { ascending: false })
@@ -311,7 +319,10 @@ function StockInPage() {
                             className={selected ? "truncate" : "truncate text-muted-foreground"}
                           >
                             {selected
-                              ? `${selected.name} · ${selected.sku} (${selected.current_stock} ${selected.unit})`
+                              ? `${selected.name} · ${selected.sku} (${selected.current_stock} ${
+                                  getInventoryProductUnit(selected.unit, selected.category?.name) ??
+                                  selected.unit
+                                })`
                               : "Choose a product"}
                           </span>
                           <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
@@ -344,15 +355,22 @@ function StockInPage() {
                                         toast.error("This product has an unsupported unit");
                                         return;
                                       }
-                                      const selectedUnit = product.unit;
+                                      const selectedUnit = getInventoryProductUnit(
+                                        product.unit,
+                                        product.category?.name,
+                                      );
+                                      if (!selectedUnit) {
+                                        toast.error("This product has an unsupported unit");
+                                        return;
+                                      }
                                       const bottlePrice =
-                                        product.unit === "bottle"
+                                        selectedUnit === "bottle"
                                           ? calculateLiquorBottlePrice(
                                               product.cost_amount,
                                               defaults.liquor_exchange_rate,
                                             )
                                           : null;
-                                      if (product.unit === "bottle" && bottlePrice === null) {
+                                      if (selectedUnit === "bottle" && bottlePrice === null) {
                                         toast.error(
                                           "Set this product's cost and the liquor exchange rate in Settings to calculate its bottle price. You can enter a price manually.",
                                         );
@@ -360,7 +378,7 @@ function StockInPage() {
                                       setForm((current) => ({
                                         ...current,
                                         currency:
-                                          product.unit === "bottle" ? "MMK" : current.currency,
+                                          selectedUnit === "bottle" ? "MMK" : current.currency,
                                         items: current.items.map((currentItem) =>
                                           currentItem.id === item.id
                                             ? {
@@ -368,7 +386,7 @@ function StockInPage() {
                                                 product_id: product.id,
                                                 unit: selectedUnit,
                                                 unit_price:
-                                                  product.unit === "bottle"
+                                                  selectedUnit === "bottle"
                                                     ? (bottlePrice?.toFixed(2) ?? "")
                                                     : "",
                                               }
@@ -384,10 +402,19 @@ function StockInPage() {
                                       }`}
                                     />
                                     <span className="flex-1 truncate">
-                                      {product.name} · {product.sku} · {product.unit}
+                                      {product.name} · {product.sku} ·{" "}
+                                      {getInventoryProductUnit(
+                                        product.unit,
+                                        product.category?.name,
+                                      ) ?? product.unit}
                                     </span>
                                     <span className="ml-2 shrink-0 text-xs text-muted-foreground">
-                                      {product.current_stock} {product.unit} in stock
+                                      {product.current_stock}{" "}
+                                      {getInventoryProductUnit(
+                                        product.unit,
+                                        product.category?.name,
+                                      ) ?? product.unit}{" "}
+                                      in stock
                                     </span>
                                   </CommandItem>
                                 ))}
@@ -399,7 +426,10 @@ function StockInPage() {
                   </div>
                   <div className="space-y-3">
                     <div className="space-y-2">
-                      <Label htmlFor={`stock-in-quantity-${item.id}`}>Quantity / {item.unit}</Label>
+                      <Label htmlFor={`stock-in-quantity-${item.id}`}>
+                        Quantity /{" "}
+                        {getInventoryProductUnit(item.unit, selected?.category?.name) ?? item.unit}
+                      </Label>
                       <Input
                         id={`stock-in-quantity-${item.id}`}
                         type="number"
@@ -446,7 +476,12 @@ function StockInPage() {
                             ),
                           }));
                         }}
-                        disabled={!selected || selected.current_stock !== 0}
+                        disabled={
+                          !selected ||
+                          selected.current_stock !== 0 ||
+                          getInventoryProductUnit(selected.unit, selected.category?.name) ===
+                            "bottle"
+                        }
                       >
                         <SelectTrigger id={`stock-in-unit-${item.id}`}>
                           <SelectValue />
@@ -658,7 +693,11 @@ function StockInPage() {
                   <TableCell>{formatDate(m.movement_date)}</TableCell>
                   <TableCell className="font-medium">{m.products?.name ?? "—"}</TableCell>
                   <TableCell className="text-right text-success">
-                    +{m.quantity} {m.unit}
+                    +{m.quantity}{" "}
+                    {getInventoryProductUnit(
+                      m.products?.unit,
+                      m.products?.category?.name,
+                    ) ?? m.unit}
                   </TableCell>
                   <TableCell className="text-right">{money(m.unit_price, m.currency)}</TableCell>
                   <TableCell className="text-right">

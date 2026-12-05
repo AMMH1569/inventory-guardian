@@ -53,6 +53,7 @@ import {
   UNITS,
   type InvoiceBusinessType,
 } from "@/lib/invoice-maker/invoice-pdf";
+import { getInventoryProductUnit } from "@/lib/invoice-maker/units";
 import { InvoicePaper } from "@/components/invoice-maker/invoice-paper";
 import { useInvoiceSettings } from "@/lib/invoice-maker/invoice-settings";
 import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
@@ -94,11 +95,8 @@ function getMovementUnit(
     if (invoiceUnit) return invoiceUnit;
   }
   if (
-    currentProductUnit === "bottle" ||
     bottleProductIds.has(movement.product_id) ||
-    /\b(liquor|alcohol|wine|beer|whisk(?:y|e)y|spirits?|brandy|rum|vodka|gin)\b/i.test(
-      productCategory ?? "",
-    )
+    getInventoryProductUnit(currentProductUnit, productCategory) === "bottle"
   ) {
     return "bottle";
   }
