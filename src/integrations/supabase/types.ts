@@ -226,22 +226,42 @@ export type Database = {
       }
       invoice_history: {
         Row: {
-          business_type: "cargo" | "liquor"
+          business_type: string
           id: string
           invoice_data: NonNullable<Json>
           saved_at: string
         }
+        ComputedFields: never
         Insert: {
-          business_type: "cargo" | "liquor"
+          business_type: string
           id?: string
           invoice_data: NonNullable<Json>
           saved_at?: string
         }
         Update: {
-          business_type?: "cargo" | "liquor"
+          business_type?: string
           id?: string
           invoice_data?: NonNullable<Json>
           saved_at?: string
+        }
+        Relationships: []
+      }
+      invoice_sequences: {
+        Row: {
+          business_type: string
+          next_invoice_number: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          business_type: string
+          next_invoice_number: number
+          updated_at?: string
+        }
+        Update: {
+          business_type?: string
+          next_invoice_number?: number
+          updated_at?: string
         }
         Relationships: []
       }
@@ -670,6 +690,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      get_next_invoice_number: {
+        Args: { _business_type: string }
+        Returns: number
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -680,14 +704,6 @@ export type Database = {
       recalc_product_stock: {
         Args: { _product_id: string }
         Returns: undefined
-      }
-      get_next_invoice_number: {
-        Args: { _business_type: string }
-        Returns: number
-      }
-      reserve_invoice_number: {
-        Args: { _business_type: string }
-        Returns: number
       }
       record_stock_in_batch: {
         Args: {
@@ -774,6 +790,10 @@ export type Database = {
           _shop_id: string
         }
         Returns: string[]
+      }
+      reserve_invoice_number: {
+        Args: { _business_type: string }
+        Returns: number
       }
       reverse_invoice_deduction: { Args: { _reference: string }; Returns: Json }
       run_automatic_backup: {
