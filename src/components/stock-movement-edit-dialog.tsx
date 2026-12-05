@@ -209,8 +209,11 @@ export function StockMovementEditDialog({
                       <SelectItem key={product.id} value={product.id} className="min-w-0">
                         <span className="block w-full min-w-0 truncate">
                           {product.name} · {product.sku} · {product.current_stock}{" "}
-                          {getInventoryProductUnit(product.unit, product.category?.name) ??
-                            product.unit}{" "}
+                          {getInventoryProductUnit(
+                            product.unit,
+                            product.category?.name,
+                            product.name,
+                          ) ?? product.unit}{" "}
                           in stock
                         </span>
                       </SelectItem>
@@ -253,6 +256,7 @@ export function StockMovementEditDialog({
                     ? (getInventoryProductUnit(
                         selectedProduct.unit,
                         selectedProduct.category?.name,
+                        selectedProduct.name,
                       ) ?? movement.unit)
                     : movement.unit}
                 </Label>

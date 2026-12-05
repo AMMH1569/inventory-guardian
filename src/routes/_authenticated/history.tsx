@@ -89,6 +89,7 @@ function getMovementUnit(
   bottleProductIds: ReadonlySet<string>,
   currentProductUnit?: string,
   productCategory?: string,
+  productName?: string,
 ) {
   if (movement.source === "invoice" && movement.source_reference) {
     const invoiceUnit = invoiceUnits.get(movement.source_reference)?.get(movement.product_id);
@@ -96,7 +97,7 @@ function getMovementUnit(
   }
   if (
     bottleProductIds.has(movement.product_id) ||
-    getInventoryProductUnit(currentProductUnit, productCategory) === "bottle"
+    getInventoryProductUnit(currentProductUnit, productCategory, productName) === "bottle"
   ) {
     return "bottle";
   }
@@ -237,6 +238,7 @@ function HistoryPage() {
           invoiceUnits.bottleProductIds,
           m.products?.unit,
           m.products?.category?.name,
+          m.products?.name,
         ) !== unit
       )
         return false;
@@ -263,6 +265,7 @@ function HistoryPage() {
         invoiceUnits.bottleProductIds,
         m.products?.unit,
         m.products?.category?.name,
+        m.products?.name,
       ),
       direction: m.direction,
       shop: m.shops?.name ?? m.customer_name ?? "",
@@ -523,6 +526,7 @@ function HistoryPage() {
                         invoiceUnits.bottleProductIds,
                         m.products?.unit,
                         m.products?.category?.name,
+                        m.products?.name,
                       )}
                     </TableCell>
                     <TableCell>{m.shops?.name ?? m.customer_name ?? "—"}</TableCell>

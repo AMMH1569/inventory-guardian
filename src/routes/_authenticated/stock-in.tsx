@@ -331,7 +331,13 @@ function StockInPage() {
                             className={selected ? "truncate" : "truncate text-muted-foreground"}
                           >
                             {selected
-                              ? `${selected.name} · ${selected.sku} (${selected.current_stock} ${selected.unit})`
+                              ? `${selected.name} · ${selected.sku} (${selected.current_stock} ${
+                                  getInventoryProductUnit(
+                                    selected.unit,
+                                    selected.category?.name,
+                                    selected.name,
+                                  ) ?? selected.unit
+                                })`
                               : "Choose a product"}
                           </span>
                           <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
@@ -369,6 +375,7 @@ function StockInPage() {
                                           ? getInventoryProductUnit(
                                               product.unit,
                                               product.category?.name,
+                                              product.name,
                                             )
                                           : product.unit;
                                       if (!selectedUnit) {
@@ -415,7 +422,11 @@ function StockInPage() {
                                     />
                                     <span className="flex-1 truncate">
                                       {product.name} · {product.sku} ·{" "}
-                                      {product.unit}
+                                      {getInventoryProductUnit(
+                                        product.unit,
+                                        product.category?.name,
+                                        product.name,
+                                      ) ?? product.unit}
                                     </span>
                                     <span className="ml-2 shrink-0 text-xs text-muted-foreground">
                                       {product.current_stock} {product.unit}{" "}
@@ -688,6 +699,7 @@ function StockInPage() {
                     {getInventoryProductUnit(
                       m.products?.unit,
                       m.products?.category?.name,
+                      m.products?.name,
                     ) ?? m.unit}
                   </TableCell>
                   <TableCell className="text-right">{money(m.unit_price, m.currency)}</TableCell>
