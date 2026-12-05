@@ -7,6 +7,7 @@ import {
   importInvoiceHistory,
   listInvoiceHistory,
   saveInvoiceHistoryRecord,
+  saveInvoiceHistoryWithNumber,
 } from "@/lib/invoice-maker/invoice-history.functions";
 import {
   normalizeInvoice,
@@ -148,6 +149,7 @@ export function useInvoiceHistory(businessType: InvoiceBusinessType) {
   const runList = useServerFn(listInvoiceHistory);
   const runImport = useServerFn(importInvoiceHistory);
   const runSave = useServerFn(saveInvoiceHistoryRecord);
+  const runSaveWithNumber = useServerFn(saveInvoiceHistoryWithNumber);
   const runDelete = useServerFn(deleteInvoiceHistoryRecord);
   const queryKey = ALL_HISTORY_QUERY_KEY;
   useEffect(() => {
@@ -191,10 +193,10 @@ export function useInvoiceHistory(businessType: InvoiceBusinessType) {
   });
 
   const save = useCallback(
-    async (invoice: Invoice) => {
+    async (invoice: Invoice, id = crypto.randomUUID()) => {
       const normalized = normalizeInvoice({ ...invoice, businessType });
-      const stored = await runSave({
-        data: { id: crypto.randomUUID(), businessType, invoice: normalized },
+      const stored = await runSaveWithNumber({
+        data: { id, businessType, invoice: normalized },
       });
       const record = toHistoryRecord(stored);
       queryClient.setQueryData<HistoryRecord[]>(queryKey, (previous) => [
@@ -206,7 +208,7 @@ export function useInvoiceHistory(businessType: InvoiceBusinessType) {
       notifyOtherTabs();
       return record;
     },
-    [businessType, queryClient, queryKey, runSave],
+    [businessType, queryClient, queryKey, runSaveWithNumber],
   );
 
   const update = useCallback(

@@ -313,7 +313,7 @@ function canShareInvoiceImages(pages: File[]) {
   }
 }
 
-/** Shares invoice PNG files when available, otherwise downloads or exposes them for manual saving. */
+/** Exposes mobile PNGs for a user-initiated share, otherwise shares or downloads them. */
 export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) {
   const { default: html2canvas } = await import("html2canvas-pro");
   const bounds = node.getBoundingClientRect();
@@ -353,6 +353,15 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
     }
   }
 
+  if (isMobileDevice()) {
+    return {
+      pageCount,
+      format: "png",
+      action: "manual-save",
+      pages,
+    } satisfies InvoiceImageExportResult;
+  }
+
   if (canShareInvoiceImages(pages)) {
     try {
       await shareInvoiceImageFiles(pages, invoice.invoiceNumber || "");
@@ -361,25 +370,8 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
       if (error instanceof Error && error.name === "AbortError") {
         return { pageCount, format: "png", action: "cancelled" } satisfies InvoiceImageExportResult;
       }
-      if (isMobileDevice()) {
-        return {
-          pageCount,
-          format: "png",
-          action: "manual-save",
-          pages,
-        } satisfies InvoiceImageExportResult;
-      }
       throw error;
     }
-  }
-
-  if (isMobileDevice()) {
-    return {
-      pageCount,
-      format: "png",
-      action: "manual-save",
-      pages,
-    } satisfies InvoiceImageExportResult;
   }
 
   if (pages.length === 1) {

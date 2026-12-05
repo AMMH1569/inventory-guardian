@@ -89,10 +89,7 @@ import {
 import { calculateLiquorBottlePrice } from "@/lib/liquor-pricing";
 import { InvoiceSettingsDialog } from "@/components/invoice-maker/invoice-settings-dialog";
 import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
-import {
-  getNextInvoiceNumber,
-  reserveInvoiceNumber,
-} from "@/lib/invoice-maker/invoice-settings.functions";
+import { getNextInvoiceNumber } from "@/lib/invoice-maker/invoice-settings.functions";
 import {
   InvoicePaper,
   PAPER_H,
@@ -169,7 +166,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   } = useInvoiceHistory(businessType);
   const runListPaymentMethods = useServerFn(listInvoicePaymentMethods);
   const runAddPaymentMethod = useServerFn(addInvoicePaymentMethod);
-  const runReserveInvoiceNumber = useServerFn(reserveInvoiceNumber);
   const runGetNextInvoiceNumber = useServerFn(getNextInvoiceNumber);
   const sequenceQueryKey = ["invoice-sequence", businessType] as const;
   const sequenceQuery = useQuery({
@@ -208,6 +204,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   const [saving, setSaving] = useState(false);
   const [manualSavePages, setManualSavePages] = useState<File[] | null>(null);
   const [manualSaveInvoiceNumber, setManualSaveInvoiceNumber] = useState("");
+  const pendingHistoryIdRef = useRef<string | null>(null);
 
   const paymentMethodsQuery = useQuery({
     queryKey: ["invoice-payment-methods"],
@@ -393,12 +390,14 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   }, [dlRecord]);
 
   const viewFromHistory = (record: HistoryRecord) => {
+    pendingHistoryIdRef.current = null;
     setInvoice(record.invoice);
     setView("editor");
     setEditingHistoryId(null);
   };
 
   const editFromHistory = (record: HistoryRecord) => {
+    pendingHistoryIdRef.current = null;
     setInvoice(record.invoice);
     setView("editor");
     setEditingHistoryId(record.id);
@@ -416,9 +415,8 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   };
 
   /**
-   * Saving also settles inventory: a new inventory-linked invoice deducts
-   * stock, an edited one reverses then re-deducts under the SAME reference.
-   * The editor keeps its data whenever inventory refuses the operation.
+   * Saving also settles inventory. New invoice numbers are allocated in the
+   * same database transaction that stores the history record.
    */
   const handleSave = async () => {
     if (saving || busy) return;
@@ -437,35 +435,11 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         toast.error("Ask an administrator to assign your staff code before saving this invoice.");
         return;
       }
-      let invoiceWithStaffCode = {
+      const invoiceWithStaffCode = {
         ...invoice,
         businessType: invoice.businessType ?? businessType,
         staffCode,
       };
-      let reservedNumber: number | null = null;
-      if (!editingHistoryId) {
-        try {
-          reservedNumber = await runReserveInvoiceNumber({ data: { businessType } });
-        } catch (error) {
-          toast.error(
-            error instanceof Error ? error.message : "Could not reserve the next invoice number",
-          );
-          return;
-        }
-        qc.setQueryData(sequenceQueryKey, reservedNumber + 1);
-        const reservedSettings: InvoiceSettings =
-          businessType === "cargo"
-            ? { ...settings, nextCargoInvoiceNumber: reservedNumber }
-            : {
-                ...settings,
-                nextInvoiceNumber: reservedNumber,
-                nextLiquorInvoiceNumber: reservedNumber,
-              };
-        invoiceWithStaffCode = {
-          ...invoiceWithStaffCode,
-          invoiceNumber: formatInvoiceNumber(reservedSettings, businessType),
-        };
-      }
 
       // Lock in a stable reference before the first attempt so retries reuse it.
       const reference = ensureReference(invoiceWithStaffCode);
@@ -473,23 +447,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         ? { ...invoiceWithStaffCode, inventoryReference: reference }
         : invoiceWithStaffCode;
       if (withRef !== invoice) setInvoice(withRef);
-
-      let imageSaveError: unknown = null;
-      let imageSaveResult: Awaited<ReturnType<typeof generateInvoiceImage>> | null = null;
-      try {
-        if (!printRef.current) throw new Error("The invoice preview is not ready.");
-        if (withRef !== invoice) {
-          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        }
-        imageSaveResult = await generateInvoiceImage(printRef.current, withRef);
-        if (imageSaveResult.action === "manual-save") {
-          setManualSavePages(imageSaveResult.pages ?? []);
-          setManualSaveInvoiceNumber(withRef.invoiceNumber);
-        }
-      } catch (error) {
-        imageSaveError = error;
-        console.error("Invoice image export failed", error);
-      }
 
       const res = await syncInvoiceInventory(withRef, { isEdit: !!editingHistoryId });
       if (!res.ok) {
@@ -508,14 +465,19 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         toast.error(res.error);
         return;
       }
-      const finalInvoice = res.invoice;
-      if (reservedNumber !== null) setInvoice(finalInvoice);
+      let finalInvoice = res.invoice;
+      setInvoice(finalInvoice);
 
       try {
         if (editingHistoryId) {
           await updateHistoryRecord(editingHistoryId, finalInvoice);
         } else {
-          await saveToHistory(finalInvoice);
+          const historyId = pendingHistoryIdRef.current ?? crypto.randomUUID();
+          pendingHistoryIdRef.current = historyId;
+          const savedRecord = await saveToHistory(finalInvoice, historyId);
+          finalInvoice = savedRecord.invoice;
+          pendingHistoryIdRef.current = null;
+          setInvoice(finalInvoice);
         }
       } catch (error) {
         toast.error(
@@ -526,23 +488,37 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         return;
       }
 
+      let imageSaveError: unknown = null;
+      let imageSaveResult: Awaited<ReturnType<typeof generateInvoiceImage>> | null = null;
+      try {
+        if (!printRef.current) throw new Error("The invoice preview is not ready.");
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        imageSaveResult = await generateInvoiceImage(printRef.current, finalInvoice);
+        if (imageSaveResult.action === "manual-save") {
+          setManualSavePages(imageSaveResult.pages ?? []);
+          setManualSaveInvoiceNumber(finalInvoice.invoiceNumber);
+        }
+      } catch (error) {
+        imageSaveError = error;
+        console.error("Invoice image export failed", error);
+      }
+
       if (editingHistoryId) {
+        pendingHistoryIdRef.current = null;
         setEditingHistoryId(null);
         setInvoice(createFreshInvoice(settings, company, paymentMethods, staffCode, businessType));
       } else {
-        if (reservedNumber === null) throw new Error("Invoice number was not reserved.");
-        const nextSettings: InvoiceSettings =
-          businessType === "cargo"
-            ? {
-                ...settings,
-                nextCargoInvoiceNumber: reservedNumber + 1,
-              }
-            : {
-                ...settings,
-                nextInvoiceNumber: reservedNumber + 1,
-                nextLiquorInvoiceNumber: reservedNumber + 1,
-              };
         try {
+          const nextNumber = await runGetNextInvoiceNumber({ data: { businessType } });
+          qc.setQueryData(sequenceQueryKey, nextNumber);
+          const nextSettings: InvoiceSettings =
+            businessType === "cargo"
+              ? { ...settings, nextCargoInvoiceNumber: nextNumber }
+              : {
+                  ...settings,
+                  nextInvoiceNumber: nextNumber,
+                  nextLiquorInvoiceNumber: nextNumber,
+                };
           setInvoice(
             createFreshInvoice(nextSettings, company, paymentMethods, staffCode, businessType),
           );
@@ -567,7 +543,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         );
       } else if (imageSaveResult?.action === "manual-save") {
         toast.success(
-          "Invoice saved to history. Press and hold each image, then choose Save Image to add it to Photos.",
+          "Invoice saved to history. Tap Save to Photos and choose Save Image, or press and hold a preview image.",
         );
       } else if (imageSaveResult?.action === "cancelled") {
         toast.success("Invoice saved to history. Image sharing was canceled.");
@@ -1159,7 +1135,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
               className="h-11 w-full min-w-0 justify-center whitespace-nowrap px-2 text-sm font-semibold"
               disabled={saving || busy}
               onClick={handleSave}
-              title="Save invoice to history and download its image"
+              title="Save invoice to history and prepare its image"
             >
               <Save className="mr-2 h-4 w-4" /> {saving ? "Saving…" : "Save"}
             </Button>
@@ -1322,8 +1298,9 @@ function InvoiceImageFallbackDialog({
         <DialogHeader>
           <DialogTitle>Save invoice images</DialogTitle>
           <DialogDescription>
-            Press and hold each image, then choose Save Image or Add to Photos. Each invoice page is
-            shown separately.
+            Your browser cannot save directly to Photos or Gallery. Tap Save to Photos and select
+            Save Image in the share sheet, or press and hold each preview image to save it manually.
+            Each invoice page is shown separately.
           </DialogDescription>
         </DialogHeader>
         <Button
@@ -1334,8 +1311,9 @@ function InvoiceImageFallbackDialog({
             setSharing(true);
             try {
               await shareInvoiceImageFiles(files, invoiceNumber);
-              toast.success("Choose Save Image in the share sheet to add the invoice to Photos.");
-              onClose();
+              toast.success(
+                "Choose Save Image or Photos in the share sheet. The previews remain available for manual saving.",
+              );
             } catch (error) {
               if (error instanceof Error && error.name === "AbortError") return;
               toast.error(
@@ -1346,7 +1324,7 @@ function InvoiceImageFallbackDialog({
             }
           }}
         >
-          {sharing ? "Opening share sheet…" : "Share / Save to Photos"}
+          {sharing ? "Opening share sheet…" : "Choose Save Image / Photos"}
         </Button>
         <div className="space-y-4">
           {images.map((image) => (

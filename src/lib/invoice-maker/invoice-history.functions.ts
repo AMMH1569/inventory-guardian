@@ -130,6 +130,39 @@ export const saveInvoiceHistoryRecord = createServerFn({ method: "POST" })
     return record;
   });
 
+export const saveInvoiceHistoryWithNumber = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({
+        businessType: businessTypeSchema,
+        id: z.string().uuid(),
+        invoice: invoiceDataSchema,
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await requireInvoiceHistoryAccess(context);
+    if (
+      data.invoice["businessType"] !== undefined &&
+      data.invoice["businessType"] !== data.businessType
+    ) {
+      throw new Error("Invoice business type does not match its history");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: record, error } = await supabaseAdmin.rpc("save_invoice_history_with_number", {
+      _business_type: data.businessType,
+      _id: data.id,
+      _invoice: JSON.parse(
+        JSON.stringify({ ...data.invoice, businessType: data.businessType }),
+      ) as NonNullable<Json>,
+    });
+    if (error) throw new Error(`Could not save invoice to shared history: ${error.message}`);
+    if (!record) throw new Error("Could not save invoice to shared history");
+    return record;
+  });
+
 export const deleteInvoiceHistoryRecord = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
