@@ -202,15 +202,17 @@ export function StockMovementEditDialog({
                 <SelectTrigger>
                   <SelectValue placeholder="Choose a product" />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="max-h-[60dvh] w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-2rem)]">
                   {products
                     .filter((product) => !product.archived_at || product.id === movement.product_id)
                     .map((product) => (
-                      <SelectItem key={product.id} value={product.id}>
-                        {product.name} · {product.sku} · {product.current_stock}{" "}
-                        {getInventoryProductUnit(product.unit, product.category?.name) ??
-                          product.unit}{" "}
-                        in stock
+                      <SelectItem key={product.id} value={product.id} className="min-w-0">
+                        <span className="block w-full min-w-0 truncate">
+                          {product.name} · {product.sku} · {product.current_stock}{" "}
+                          {getInventoryProductUnit(product.unit, product.category?.name) ??
+                            product.unit}{" "}
+                          in stock
+                        </span>
                       </SelectItem>
                     ))}
                 </SelectContent>
