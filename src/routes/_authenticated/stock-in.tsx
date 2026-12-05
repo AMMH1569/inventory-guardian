@@ -97,6 +97,7 @@ function StockInPage() {
     items: [newStockInItem("initial-stock-in-item")],
   }));
   const defaultsApplied = useRef(false);
+  const isSubmittingRef = useRef(false);
   const [openProductId, setOpenProductId] = useState<string | null>(null);
   const [editingMovementId, setEditingMovementId] = useState<string | null>(null);
 
@@ -164,13 +165,18 @@ function StockInPage() {
         if (item.unit_price && Number(item.unit_price) < 0)
           throw new Error(`Unit price for item ${index + 1} cannot be negative`);
       }
-      const { error } = await supabase.rpc("record_stock_in_batch", {
-        _items: form.items.map((item) => ({
+      const stockItems = form.items.map((item) => {
+        const product = products.data?.find((candidate) => candidate.id === item.product_id);
+        if (!product) throw new Error("A selected product is no longer available");
+        return {
           product_id: item.product_id,
           quantity: Number(item.quantity),
           unit_price: item.unit_price ? Number(item.unit_price) : null,
           unit: item.unit,
-        })),
+        };
+      });
+      const { error } = await supabase.rpc("record_stock_in_batch", {
+        _items: stockItems,
         _currency: form.currency,
         _carry_fee: form.carry_fee ? Number(form.carry_fee) : 0,
         _carry_fee_currency: form.carry_fee ? form.carry_fee_currency : null,
@@ -185,6 +191,7 @@ function StockInPage() {
       if (error) throw error;
     },
     onSuccess: () => {
+      isSubmittingRef.current = false;
       toast.success(
         `${form.items.length} stock-in item${form.items.length === 1 ? "" : "s"} recorded`,
       );
@@ -198,7 +205,10 @@ function StockInPage() {
       setOpenProductId(null);
       qc.invalidateQueries();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      isSubmittingRef.current = false;
+      toast.error(e.message);
+    },
   });
 
   const updateItem = (id: string, patch: Partial<ReturnType<typeof newStockInItem>>) => {
@@ -242,6 +252,8 @@ function StockInPage() {
           className="panel space-y-4 p-5"
           onSubmit={(e) => {
             e.preventDefault();
+            if (isSubmittingRef.current || submit.isPending) return;
+            isSubmittingRef.current = true;
             submit.mutate();
           }}
         >
@@ -319,10 +331,7 @@ function StockInPage() {
                             className={selected ? "truncate" : "truncate text-muted-foreground"}
                           >
                             {selected
-                              ? `${selected.name} · ${selected.sku} (${selected.current_stock} ${
-                                  getInventoryProductUnit(selected.unit, selected.category?.name) ??
-                                  selected.unit
-                                })`
+                              ? `${selected.name} · ${selected.sku} (${selected.current_stock} ${selected.unit})`
                               : "Choose a product"}
                           </span>
                           <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
@@ -355,10 +364,13 @@ function StockInPage() {
                                         toast.error("This product has an unsupported unit");
                                         return;
                                       }
-                                      const selectedUnit = getInventoryProductUnit(
-                                        product.unit,
-                                        product.category?.name,
-                                      );
+                                      const selectedUnit =
+                                        product.current_stock === 0
+                                          ? getInventoryProductUnit(
+                                              product.unit,
+                                              product.category?.name,
+                                            )
+                                          : product.unit;
                                       if (!selectedUnit) {
                                         toast.error("This product has an unsupported unit");
                                         return;
@@ -403,17 +415,10 @@ function StockInPage() {
                                     />
                                     <span className="flex-1 truncate">
                                       {product.name} · {product.sku} ·{" "}
-                                      {getInventoryProductUnit(
-                                        product.unit,
-                                        product.category?.name,
-                                      ) ?? product.unit}
+                                      {product.unit}
                                     </span>
                                     <span className="ml-2 shrink-0 text-xs text-muted-foreground">
-                                      {product.current_stock}{" "}
-                                      {getInventoryProductUnit(
-                                        product.unit,
-                                        product.category?.name,
-                                      ) ?? product.unit}{" "}
+                                      {product.current_stock} {product.unit}{" "}
                                       in stock
                                     </span>
                                   </CommandItem>
@@ -426,10 +431,7 @@ function StockInPage() {
                   </div>
                   <div className="space-y-3">
                     <div className="space-y-2">
-                      <Label htmlFor={`stock-in-quantity-${item.id}`}>
-                        Quantity /{" "}
-                        {getInventoryProductUnit(item.unit, selected?.category?.name) ?? item.unit}
-                      </Label>
+                      <Label htmlFor={`stock-in-quantity-${item.id}`}>Quantity</Label>
                       <Input
                         id={`stock-in-quantity-${item.id}`}
                         type="number"
@@ -476,12 +478,6 @@ function StockInPage() {
                             ),
                           }));
                         }}
-                        disabled={
-                          !selected ||
-                          selected.current_stock !== 0 ||
-                          getInventoryProductUnit(selected.unit, selected.category?.name) ===
-                            "bottle"
-                        }
                       >
                         <SelectTrigger id={`stock-in-unit-${item.id}`}>
                           <SelectValue />
@@ -494,11 +490,6 @@ function StockInPage() {
                           ))}
                         </SelectContent>
                       </Select>
-                      {selected && selected.current_stock !== 0 ? (
-                        <p className="text-xs text-muted-foreground">
-                          Unit can only be changed when stock is zero.
-                        </p>
-                      ) : null}
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor={`stock-in-price-${item.id}`}>

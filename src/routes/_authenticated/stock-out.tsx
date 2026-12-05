@@ -104,6 +104,7 @@ function StockOutPage() {
     items: [newStockOutItem("initial-stock-out-item")],
   }));
   const defaultsApplied = useRef(false);
+  const isSubmittingRef = useRef(false);
   const [editingMovementId, setEditingMovementId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [recipientPickerOpen, setRecipientPickerOpen] = useState(false);
@@ -188,14 +189,19 @@ function StockOutPage() {
         if (!Number.isInteger(quantity) || quantity <= 0)
           throw new Error(`Quantity for item ${index + 1} must be a whole number above zero`);
       }
-      const { error } = await supabase.rpc("record_stock_out_batch", {
-        _items: form.items.map((item) => ({
+      const stockItems = form.items.map((item) => {
+        const product = products.data?.find((candidate) => candidate.id === item.product_id);
+        if (!product) throw new Error("A selected product is no longer available");
+        return {
           product_id: item.product_id,
           quantity: Number(item.quantity),
           unit_price: item.unit_price ? Number(item.unit_price) : null,
           unit: item.unit,
           allow_negative: true,
-        })),
+        };
+      });
+      const { error } = await supabase.rpc("record_stock_out_batch", {
+        _items: stockItems,
         _currency: form.currency,
         _shop_id: form.shop_id || null,
         _customer_name: form.shop_id ? null : form.customer_name.trim() || null,
@@ -206,6 +212,7 @@ function StockOutPage() {
       if (error) throw error;
     },
     onSuccess: () => {
+      isSubmittingRef.current = false;
       toast.success(
         `${form.items.length} stock-out item${form.items.length === 1 ? "" : "s"} recorded`,
       );
@@ -221,6 +228,7 @@ function StockOutPage() {
       qc.invalidateQueries();
     },
     onError: (e: Error) => {
+      isSubmittingRef.current = false;
       setConfirming(false);
       toast.error(e.message);
     },
@@ -464,12 +472,7 @@ function StockOutPage() {
                             className={selected ? "truncate" : "truncate text-muted-foreground"}
                           >
                             {selected
-                              ? `${selected.name} · ${selected.sku} · Qty in stock: ${
-                                  selected.current_stock
-                                } ${
-                                  getInventoryProductUnit(selected.unit, selected.category?.name) ??
-                                  selected.unit
-                                }`
+                              ? `${selected.name} · ${selected.sku} · Qty in stock: ${selected.current_stock} ${selected.unit}`
                               : "Choose a product"}
                           </span>
                           <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
@@ -509,10 +512,13 @@ function StockOutPage() {
                                         toast.error("This product has an unsupported unit");
                                         return;
                                       }
-                                      const selectedUnit = getInventoryProductUnit(
-                                        product.unit,
-                                        product.category?.name,
-                                      );
+                                      const selectedUnit =
+                                        product.current_stock === 0
+                                          ? getInventoryProductUnit(
+                                              product.unit,
+                                              product.category?.name,
+                                            )
+                                          : product.unit;
                                       if (!selectedUnit) {
                                         toast.error("This product has an unsupported unit");
                                         return;
@@ -557,17 +563,10 @@ function StockOutPage() {
                                     />
                                     <span className="flex-1 truncate">
                                       {product.name} · {product.sku} ·{" "}
-                                      {getInventoryProductUnit(
-                                        product.unit,
-                                        product.category?.name,
-                                      ) ?? product.unit}
+                                      {product.unit}
                                     </span>
                                     <span className="ml-2 shrink-0 text-xs text-muted-foreground">
-                                      Qty in stock: {product.current_stock}{" "}
-                                      {getInventoryProductUnit(
-                                        product.unit,
-                                        product.category?.name,
-                                      ) ?? product.unit}
+                                      Qty in stock: {product.current_stock} {product.unit}
                                     </span>
                                   </CommandItem>
                                 ))}
@@ -584,10 +583,7 @@ function StockOutPage() {
                   </div>
                   <div className="space-y-3">
                     <div className="space-y-2">
-                      <Label htmlFor={`stock-out-quantity-${item.id}`}>
-                        Quantity /{" "}
-                        {getInventoryProductUnit(item.unit, selected?.category?.name) ?? item.unit}
-                      </Label>
+                      <Label htmlFor={`stock-out-quantity-${item.id}`}>Quantity</Label>
                       <Input
                         id={`stock-out-quantity-${item.id}`}
                         type="number"
@@ -633,12 +629,6 @@ function StockOutPage() {
                             ),
                           }));
                         }}
-                        disabled={
-                          !selected ||
-                          selected.current_stock !== 0 ||
-                          getInventoryProductUnit(selected.unit, selected.category?.name) ===
-                            "bottle"
-                        }
                       >
                         <SelectTrigger id={`stock-out-unit-${item.id}`}>
                           <SelectValue />
@@ -651,16 +641,10 @@ function StockOutPage() {
                           ))}
                         </SelectContent>
                       </Select>
-                      {selected && selected.current_stock !== 0 ? (
-                        <p className="text-xs text-muted-foreground">
-                          Unit can only be changed when stock is zero.
-                        </p>
-                      ) : null}
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor={`stock-out-price-${item.id}`}>
-                        Price per{" "}
-                        {getInventoryProductUnit(item.unit, selected?.category?.name) ?? item.unit}
+                        Price per {item.unit}
                       </Label>
                       <Input
                         id={`stock-out-price-${item.id}`}
@@ -677,8 +661,7 @@ function StockOutPage() {
                   {selected && projectedStock !== null && projectedStock < 0 && (
                     <p className="rounded-md bg-destructive/10 p-3 text-sm">
                       This stock-out will leave {selected.name} at {projectedStock}{" "}
-                      {getInventoryProductUnit(selected.unit, selected.category?.name) ?? item.unit}
-                      .
+                      {item.unit}.
                       Negative stock is recorded and future stock-in will add to this balance.
                     </p>
                   )}
@@ -846,7 +829,20 @@ function StockOutPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => submit.mutate()}>Confirm</AlertDialogAction>
+            <AlertDialogAction
+              disabled={submit.isPending}
+              onClick={(event) => {
+                if (isSubmittingRef.current || submit.isPending) {
+                  event.preventDefault();
+                  return;
+                }
+                isSubmittingRef.current = true;
+                event.preventDefault();
+                submit.mutate();
+              }}
+            >
+              {submit.isPending ? "Saving…" : "Confirm"}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

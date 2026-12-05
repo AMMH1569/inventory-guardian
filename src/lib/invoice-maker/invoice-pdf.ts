@@ -174,8 +174,11 @@ export function calculateTotalKg(items: LineItem[]) {
   return roundTo(
     items
       .map(normalizeItem)
-      .filter((i) => i.unit === "kg")
-      .reduce((sum, i) => sum + i.quantity, 0),
+      .reduce(
+        (sum, item) =>
+          sum + (item.unit === "kg" ? item.quantity : item.unit === "g" ? item.quantity / 1000 : 0),
+        0,
+      ),
     3,
   );
 }
