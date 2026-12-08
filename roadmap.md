@@ -1,5 +1,7 @@
 # Current tasks
 
+- [ ] Automatically download Cargo and Liquor invoice PNGs on mobile while retaining sharing and manual Save Image/Photos controls.
+- [ ] Verify the invoice image download/share flow without changing existing business records.
 - [ ] Use only kg, gram, pcs, bottle, box, item and unit in stock/product unit selectors.
 - [ ] Change Stock In, Stock Out and movement editing labels from “Quantity / unit” to “Quantity”.
 - [ ] Keep stock-entry units selectable instead of locking them by stock level or liquor category.
