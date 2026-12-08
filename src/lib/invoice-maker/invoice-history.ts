@@ -2,6 +2,7 @@ import { useCallback, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import type { Database } from "@/integrations/supabase/types";
+import { normalizeHistorySavedAt } from "@/lib/invoice-maker/invoice-history-dates";
 import {
   deleteInvoiceHistoryRecord,
   importInvoiceHistory,
@@ -63,8 +64,10 @@ function parseHistory(
     return [
       {
         id: typeof record["id"] === "string" ? record["id"] : crypto.randomUUID(),
-        savedAt:
-          typeof record["savedAt"] === "string" ? record["savedAt"] : new Date().toISOString(),
+        savedAt: normalizeHistorySavedAt(
+          record["savedAt"],
+          rawInvoice.date || rawInvoice.issueDate || rawInvoice.dueDate,
+        ),
         invoice: { ...normalized, businessType },
       },
     ];

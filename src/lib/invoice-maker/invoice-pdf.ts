@@ -296,7 +296,9 @@ export async function shareInvoiceImageFiles(pages: File[], invoiceNumber: strin
     typeof navigator.canShare !== "function" ||
     !navigator.canShare({ files: pages })
   ) {
-    throw new Error("This browser cannot open the photo share sheet. Press and hold an image to save it.");
+    throw new Error(
+      "This browser cannot open the photo share sheet. Press and hold an image to save it.",
+    );
   }
   await navigator.share({ title: `Invoice ${invoiceNumber}`, files: pages });
 }
@@ -313,7 +315,12 @@ function canShareInvoiceImages(pages: File[]) {
   }
 }
 
-/** Exposes mobile PNGs for a user-initiated share, otherwise shares or downloads them. */
+/** Starts a PNG download for every invoice page and leaves sharing available separately. */
+export function downloadInvoiceImageFiles(pages: File[]) {
+  for (const page of pages) downloadBlob(page, page.name);
+}
+
+/** Downloads mobile PNGs automatically, then exposes sharing and manual-save fallbacks. */
 export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) {
   const { default: html2canvas } = await import("html2canvas-pro");
   const bounds = node.getBoundingClientRect();
@@ -354,6 +361,10 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
   }
 
   if (isMobileDevice()) {
+    // A website cannot silently write to iOS Photos or every Android Gallery.
+    // Start the browser download immediately, then keep explicit Share/Save Image
+    // and per-page download controls available in the mobile fallback dialog.
+    downloadInvoiceImageFiles(pages);
     return {
       pageCount,
       format: "png",
@@ -388,10 +399,13 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
   return { pageCount, format: "zip", action: "downloaded" } satisfies InvoiceImageExportResult;
 }
 
-function isMobileDevice() {
+export function isMobileDevice(
+  userAgent = navigator.userAgent,
+  platform = navigator.platform,
+  maxTouchPoints = navigator.maxTouchPoints,
+) {
   return (
-    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+    /Android|iPhone|iPad|iPod/i.test(userAgent) || (platform === "MacIntel" && maxTouchPoints > 1)
   );
 }
 
@@ -410,6 +424,9 @@ function downloadBlob(blob: Blob, filename: string) {
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
+  link.style.display = "none";
+  document.body.appendChild(link);
   link.click();
+  link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

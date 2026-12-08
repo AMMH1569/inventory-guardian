@@ -51,6 +51,7 @@ import {
   CURRENCY_CODES,
   UNITS,
   computeTotals,
+  downloadInvoiceImageFiles,
   formatMoney,
   formatQuantity,
   formatQuantityWithUnit,
@@ -204,7 +205,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   const [saving, setSaving] = useState(false);
   const [manualSavePages, setManualSavePages] = useState<File[] | null>(null);
   const [manualSaveInvoiceNumber, setManualSaveInvoiceNumber] = useState("");
-  const pendingHistoryIdRef = useRef<string | null>(null);
+  const pendingHistoryIdRef = useRef<ReturnType<typeof crypto.randomUUID> | null>(null);
 
   const paymentMethodsQuery = useQuery({
     queryKey: ["invoice-payment-methods"],
@@ -543,7 +544,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         );
       } else if (imageSaveResult?.action === "manual-save") {
         toast.success(
-          "Invoice saved to history. Tap Save to Photos and choose Save Image, or press and hold a preview image.",
+          "Invoice saved to history and image download started. Use Share / Save to Photos if it does not appear in Gallery.",
         );
       } else if (imageSaveResult?.action === "cancelled") {
         toast.success("Invoice saved to history. Image sharing was canceled.");
@@ -1269,7 +1270,7 @@ function getImageSaveStatus(
   if (error) return " Its image could not be shared or downloaded.";
   if (result?.action === "shared") return " Its images were shared.";
   if (result?.action === "manual-save")
-    return " Its images are ready to save to Photos by pressing and holding each image.";
+    return " Its image download started; use Share / Save to Photos if it does not appear in Gallery.";
   if (result?.action === "cancelled") return " Image sharing was canceled.";
   return " Its image was downloaded.";
 }
@@ -1292,48 +1293,71 @@ function InvoiceImageFallbackDialog({
     return () => urls.forEach(({ url }) => URL.revokeObjectURL(url));
   }, [files]);
 
+  const downloadImages = () => {
+    if (!files?.length) return;
+    downloadInvoiceImageFiles(files);
+    toast.success("Invoice image download started. Check Gallery, Photos, or Downloads.");
+  };
+
   return (
     <Dialog open={files !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Save invoice images</DialogTitle>
+          <DialogTitle>Invoice image download started</DialogTitle>
           <DialogDescription>
-            Your browser cannot save directly to Photos or Gallery. Tap Save to Photos and select
-            Save Image in the share sheet, or press and hold each preview image to save it manually.
-            Each invoice page is shown separately.
+            Android: check Gallery, Google Photos, or Downloads. iPhone: check Files → Downloads, or
+            tap Share / Save to Photos and choose Save Image. If your browser blocked the automatic
+            download, use Download image below. Each invoice page is a separate PNG.
           </DialogDescription>
         </DialogHeader>
-        <Button
-          type="button"
-          disabled={sharing || !files?.length}
-          onClick={async () => {
-            if (!files?.length) return;
-            setSharing(true);
-            try {
-              await shareInvoiceImageFiles(files, invoiceNumber);
-              toast.success(
-                "Choose Save Image or Photos in the share sheet. The previews remain available for manual saving.",
-              );
-            } catch (error) {
-              if (error instanceof Error && error.name === "AbortError") return;
-              toast.error(
-                error instanceof Error ? error.message : "Could not open the photo share sheet.",
-              );
-            } finally {
-              setSharing(false);
-            }
-          }}
-        >
-          {sharing ? "Opening share sheet…" : "Choose Save Image / Photos"}
-        </Button>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!files?.length}
+            onClick={downloadImages}
+          >
+            <Download className="mr-2 h-4 w-4" />
+            {files && files.length > 1 ? "Download images" : "Download image"}
+          </Button>
+          <Button
+            type="button"
+            disabled={sharing || !files?.length}
+            onClick={async () => {
+              if (!files?.length) return;
+              setSharing(true);
+              try {
+                await shareInvoiceImageFiles(files, invoiceNumber);
+                toast.success("Share sheet opened. Choose Save Image to add a copy to Photos.");
+              } catch (error) {
+                if (error instanceof Error && error.name === "AbortError") return;
+                toast.error(
+                  error instanceof Error ? error.message : "Could not open the photo share sheet.",
+                );
+              } finally {
+                setSharing(false);
+              }
+            }}
+          >
+            {sharing ? "Opening share sheet…" : "Share / Save to Photos"}
+          </Button>
+        </div>
         <div className="space-y-4">
-          {images.map((image) => (
-            <img
-              key={image.name}
-              src={image.url}
-              alt={image.name}
-              className="mx-auto h-auto max-w-full rounded-md border"
-            />
+          {images.map((image, index) => (
+            <div key={image.name} className="space-y-2">
+              <img
+                src={image.url}
+                alt={`Invoice page ${index + 1}`}
+                className="mx-auto h-auto max-w-full rounded-md border"
+              />
+              <a
+                href={image.url}
+                download={image.name}
+                className="block text-center text-sm font-medium text-primary underline underline-offset-4"
+              >
+                Download page {index + 1}
+              </a>
+            </div>
           ))}
         </div>
       </DialogContent>
