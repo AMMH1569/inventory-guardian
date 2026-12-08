@@ -109,11 +109,8 @@ function Dashboard() {
 
   const products = data?.products ?? [];
   const stats = data?.inventoryStats;
-  const bottleStock = Number(Number(stats?.bottle_stock ?? 0).toFixed(2));
-  const kgStock = Number(Number(stats?.kg_stock ?? 0).toFixed(2));
-  const stockDisplay = `${bottleStock.toLocaleString("en-US", {
-    maximumFractionDigits: 2,
-  })} bottles · ${kgStock.toLocaleString("en-US", { maximumFractionDigits: 2 })} kg`;
+  const bottleStock = Number(Number(stats?.bottle_stock ?? 0).toFixed(0));
+  const stockDisplay = `${bottleStock.toLocaleString("en-US")} bottles`;
   const low = products.filter((p) => p.current_stock > 0 && p.current_stock <= p.min_stock);
   const out = products.filter((p) => p.current_stock <= 0);
   const lowStockCount = stats?.low_stock ?? low.length;
