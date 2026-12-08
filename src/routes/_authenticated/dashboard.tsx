@@ -109,9 +109,11 @@ function Dashboard() {
   const { data, isLoading } = useDashboard();
 
   const products = data?.products ?? [];
-  const totalStock = products.reduce((sum, p) => sum + (p.current_stock ?? 0), 0);
+  const totalStock = Number(Number(data?.inventoryStats?.total_stock ?? 0).toFixed(2));
   const low = products.filter((p) => p.current_stock > 0 && p.current_stock <= p.min_stock);
   const out = products.filter((p) => p.current_stock <= 0);
+  const lowStockCount = data?.inventoryStats?.low_stock ?? low.length;
+  const outOfStockCount = data?.inventoryStats?.out_of_stock ?? out.length;
   const movements = data?.movements ?? [];
   const recentIn = movements.filter((m) => m.direction === "IN").slice(0, 5);
   const recentOut = movements.filter((m) => m.direction === "OUT").slice(0, 5);
@@ -164,10 +166,15 @@ function Dashboard() {
             <StatCard
               icon={AlertTriangle}
               label="Low stock"
-              value={low.length}
+              value={lowStockCount}
               tone="warning"
             />
-            <StatCard icon={XCircle} label="Out of stock" value={out.length} tone="destructive" />
+            <StatCard
+              icon={XCircle}
+              label="Out of stock"
+              value={outOfStockCount}
+              tone="destructive"
+            />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-3">
