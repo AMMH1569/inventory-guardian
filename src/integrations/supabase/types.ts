@@ -694,15 +694,6 @@ export type Database = {
         Args: { _business_type: string }
         Returns: number
       }
-      save_invoice_history_with_number: {
-        Args: { _business_type: string; _id: string; _invoice: Json }
-        Returns: {
-          business_type: string
-          id: string
-          invoice_data: NonNullable<Json>
-          saved_at: string
-        }
-      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -812,6 +803,21 @@ export type Database = {
       run_scheduled_backup_if_due: {
         Args: Record<PropertyKey, never>
         Returns: undefined
+      }
+      save_invoice_history_with_number: {
+        Args: { _business_type: string; _id: string; _invoice: Json }
+        Returns: {
+          business_type: string
+          id: string
+          invoice_data: NonNullable<Json>
+          saved_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "invoice_history"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       update_account_role:
         | {
