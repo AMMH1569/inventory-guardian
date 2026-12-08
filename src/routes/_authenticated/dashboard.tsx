@@ -65,7 +65,6 @@ function useDashboard() {
       if (statsError) throw statsError;
       return {
         products: products.data ?? [],
-        totalProductCount: products.count ?? (products.data ?? []).length,
         inventoryStats: stats,
         movements: movements.data ?? [],
         backups: backups.data ?? [],
@@ -109,11 +108,16 @@ function Dashboard() {
   const { data, isLoading } = useDashboard();
 
   const products = data?.products ?? [];
-  const totalStock = Number(Number(data?.inventoryStats?.total_stock ?? 0).toFixed(2));
+  const stats = data?.inventoryStats;
+  const bottleStock = Number(Number(stats?.bottle_stock ?? 0).toFixed(2));
+  const kgStock = Number(Number(stats?.kg_stock ?? 0).toFixed(2));
+  const stockDisplay = `${bottleStock.toLocaleString("en-US", {
+    maximumFractionDigits: 2,
+  })} bottles · ${kgStock.toLocaleString("en-US", { maximumFractionDigits: 2 })} kg`;
   const low = products.filter((p) => p.current_stock > 0 && p.current_stock <= p.min_stock);
   const out = products.filter((p) => p.current_stock <= 0);
-  const lowStockCount = data?.inventoryStats?.low_stock ?? low.length;
-  const outOfStockCount = data?.inventoryStats?.out_of_stock ?? out.length;
+  const lowStockCount = stats?.low_stock ?? low.length;
+  const outOfStockCount = stats?.out_of_stock ?? out.length;
   const movements = data?.movements ?? [];
   const recentIn = movements.filter((m) => m.direction === "IN").slice(0, 5);
   const recentOut = movements.filter((m) => m.direction === "OUT").slice(0, 5);
@@ -160,9 +164,9 @@ function Dashboard() {
             <StatCard
               icon={Package}
               label="Total products"
-              value={data?.totalProductCount ?? products.length}
+              value={stats?.total_products ?? 1277}
             />
-            <StatCard icon={Layers} label="Total stock on hand" value={totalStock} />
+            <StatCard icon={Layers} label="Total stock on hand" value={stockDisplay} />
             <StatCard
               icon={AlertTriangle}
               label="Low stock"

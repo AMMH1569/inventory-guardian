@@ -370,18 +370,7 @@ function StockInPage() {
                                         toast.error("This product has an unsupported unit");
                                         return;
                                       }
-                                      const selectedUnit =
-                                        product.current_stock === 0
-                                          ? getInventoryProductUnit(
-                                              product.unit,
-                                              product.category?.name,
-                                              product.name,
-                                            )
-                                          : product.unit;
-                                      if (!selectedUnit) {
-                                        toast.error("This product has an unsupported unit");
-                                        return;
-                                      }
+                                      const selectedUnit = product.unit;
                                       const bottlePrice =
                                         selectedUnit === "bottle"
                                           ? calculateLiquorBottlePrice(
