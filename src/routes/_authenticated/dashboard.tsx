@@ -17,6 +17,15 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatDate, formatDateTime, money } from "@/lib/inventory";
 
+interface DashboardStats {
+  total_products?: number;
+  total_stock?: number;
+  bottle_stock?: number;
+  kg_stock?: number;
+  low_stock?: number;
+  out_of_stock?: number;
+}
+
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
     meta: [
@@ -108,7 +117,7 @@ function Dashboard() {
   const { data, isLoading } = useDashboard();
 
   const products = data?.products ?? [];
-  const stats = data?.inventoryStats;
+  const stats = data?.inventoryStats as DashboardStats | undefined;
   const bottleStock = Number(Number(stats?.bottle_stock ?? 0).toFixed(0));
   const stockDisplay = `${bottleStock.toLocaleString("en-US")} bottles`;
   const low = products.filter((p) => p.current_stock > 0 && p.current_stock <= p.min_stock);
