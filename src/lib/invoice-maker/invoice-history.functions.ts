@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database, Json } from "@/integrations/supabase/types";
+import { normalizeHistorySavedAt } from "@/lib/invoice-maker/invoice-history-dates";
 
 const businessTypeSchema = z.enum(["cargo", "liquor"]);
 const businessTypeFilterSchema = z.enum(["cargo", "liquor", "all"]);
@@ -14,7 +15,7 @@ const invoiceDataSchema = z
   );
 const legacyRecordSchema = z.object({
   id: z.string().uuid(),
-  savedAt: z.string().datetime(),
+  savedAt: z.union([z.string(), z.number()]).transform((value) => normalizeHistorySavedAt(value)),
   invoice: invoiceDataSchema,
 });
 
