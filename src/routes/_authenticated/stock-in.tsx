@@ -53,7 +53,7 @@ export const Route = createFileRoute("/_authenticated/stock-in")({
       { title: "Stock In — Air Cargo and Liquor Distribution" },
       {
         name: "description",
-        content: "Record incoming inventory with quantity, currency, carry fee and order fee.",
+        content: "Record incoming inventory with quantity, currency and per-product fees.",
       },
       { property: "og:title", content: "Stock In — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Record incoming inventory and fees." },
@@ -63,22 +63,26 @@ export const Route = createFileRoute("/_authenticated/stock-in")({
   component: StockInPage,
 });
 
-const newStockInItem = (id: string = crypto.randomUUID()) => ({
+const newStockInItem = (
+  id: string = crypto.randomUUID(),
+  carryFeeCurrency: Currency = "USD",
+  orderFeeCurrency: Currency = "USD",
+) => ({
   id,
   product_id: "",
   quantity: "1",
   unit_price: "",
   unit: DEFAULT_UNIT,
+  carry_fee: "",
+  carry_fee_currency: carryFeeCurrency,
+  carry_fee_note: "",
+  order_fee: "",
+  order_fee_currency: orderFeeCurrency,
+  order_fee_note: "",
 });
 
 const empty = {
   currency: "USD" as Currency,
-  carry_fee: "",
-  carry_fee_currency: "USD" as Currency,
-  carry_fee_note: "",
-  order_fee: "",
-  order_fee_currency: "USD" as Currency,
-  order_fee_note: "",
   supplier: "",
   note: "",
   movement_date: new Date().toISOString().slice(0, 10),
@@ -94,7 +98,13 @@ function StockInPage() {
   const defaults = normalizeInventoryDefaults(sharedSettings.data?.["inventory_defaults"]);
   const [form, setForm] = useState(() => ({
     ...empty,
-    items: [newStockInItem("initial-stock-in-item")],
+    items: [
+      newStockInItem(
+        "initial-stock-in-item",
+        defaults.carry_fee_currency,
+        defaults.order_fee_currency,
+      ),
+    ],
   }));
   const defaultsApplied = useRef(false);
   const isSubmittingRef = useRef(false);
@@ -107,8 +117,11 @@ function StockInPage() {
     setForm((current) => ({
       ...current,
       currency: defaults.stock_in_currency,
-      carry_fee_currency: defaults.carry_fee_currency,
-      order_fee_currency: defaults.order_fee_currency,
+      items: current.items.map((item) => ({
+        ...item,
+        carry_fee_currency: defaults.carry_fee_currency,
+        order_fee_currency: defaults.order_fee_currency,
+      })),
     }));
   }, [sharedSettings.isSuccess, defaults]);
 
@@ -162,6 +175,8 @@ function StockInPage() {
           throw new Error(`Quantity for item ${index + 1} must be a whole number above zero`);
         if (item.unit_price && Number(item.unit_price) < 0)
           throw new Error(`Unit price for item ${index + 1} cannot be negative`);
+        if (Number(item.carry_fee) < 0 || Number(item.order_fee) < 0)
+          throw new Error(`Fees for item ${index + 1} cannot be negative`);
       }
       const stockItems = form.items.map((item) => {
         const product = products.data?.find((candidate) => candidate.id === item.product_id);
@@ -171,17 +186,23 @@ function StockInPage() {
           quantity: Number(item.quantity),
           unit_price: item.unit_price ? Number(item.unit_price) : null,
           unit: item.unit,
+          carry_fee: item.carry_fee ? Number(item.carry_fee) : 0,
+          carry_fee_currency: item.carry_fee ? item.carry_fee_currency : null,
+          carry_fee_note: item.carry_fee_note || null,
+          order_fee: item.order_fee ? Number(item.order_fee) : 0,
+          order_fee_currency: item.order_fee ? item.order_fee_currency : null,
+          order_fee_note: item.order_fee_note || null,
         };
       });
       const { error } = await supabase.rpc("record_stock_in_batch", {
         _items: stockItems,
         _currency: form.currency,
-        _carry_fee: form.carry_fee ? Number(form.carry_fee) : 0,
-        _carry_fee_currency: form.carry_fee ? form.carry_fee_currency : null,
-        _carry_fee_note: form.carry_fee_note || null,
-        _order_fee: form.order_fee ? Number(form.order_fee) : 0,
-        _order_fee_currency: form.order_fee ? form.order_fee_currency : null,
-        _order_fee_note: form.order_fee_note || null,
+        _carry_fee: 0,
+        _carry_fee_currency: null,
+        _carry_fee_note: null,
+        _order_fee: 0,
+        _order_fee_currency: null,
+        _order_fee_note: null,
         _supplier: form.supplier || null,
         _note: form.note || null,
         _movement_date: form.movement_date,
@@ -196,9 +217,13 @@ function StockInPage() {
       setForm({
         ...empty,
         currency: defaults.stock_in_currency,
-        carry_fee_currency: defaults.carry_fee_currency,
-        order_fee_currency: defaults.order_fee_currency,
-        items: [newStockInItem()],
+        items: [
+          newStockInItem(
+            crypto.randomUUID(),
+            defaults.carry_fee_currency,
+            defaults.order_fee_currency,
+          ),
+        ],
       });
       setOpenProductId(null);
       qc.invalidateQueries();
@@ -219,6 +244,21 @@ function StockInPage() {
     (total, item) => total + (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
     0,
   );
+  const feeTotal = (
+    amountKey: "carry_fee" | "order_fee",
+    currencyKey: "carry_fee_currency" | "order_fee_currency",
+  ) => {
+    const totals = new Map<Currency, number>();
+    for (const item of form.items) {
+      const amount = Number(item[amountKey]) || 0;
+      if (amount > 0) {
+        totals.set(item[currencyKey], (totals.get(item[currencyKey]) ?? 0) + amount);
+      }
+    }
+    return [...totals]
+      .map(([currency, amount]) => money(amount, currency))
+      .join(" · ") || "—";
+  };
 
   return (
     <>
@@ -276,7 +316,14 @@ function StockInPage() {
                 onClick={() =>
                   setForm((current) => ({
                     ...current,
-                    items: [...current.items, newStockInItem()],
+                    items: [
+                      ...current.items,
+                      newStockInItem(
+                        crypto.randomUUID(),
+                        defaults.carry_fee_currency,
+                        defaults.order_fee_currency,
+                      ),
+                    ],
                   }))
                 }
               >
@@ -502,6 +549,88 @@ function StockInPage() {
                       />
                     </div>
                   </div>
+                  <fieldset className="space-y-2 rounded-md border border-border p-2">
+                    <legend className="px-1 text-xs font-medium">Carry fee</legend>
+                    <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-2">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        aria-label={`Carry fee amount for item ${index + 1}`}
+                        placeholder="Amount"
+                        value={item.carry_fee}
+                        onChange={(event) =>
+                          updateItem(item.id, { carry_fee: event.target.value })
+                        }
+                      />
+                      <Select
+                        value={item.carry_fee_currency}
+                        onValueChange={(value) =>
+                          updateItem(item.id, { carry_fee_currency: value as Currency })
+                        }
+                      >
+                        <SelectTrigger aria-label={`Carry fee currency for item ${index + 1}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CURRENCIES.map((currency) => (
+                            <SelectItem key={currency} value={currency}>
+                              {currency}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Input
+                      aria-label={`Carry fee note for item ${index + 1}`}
+                      placeholder="Fee note (optional)"
+                      value={item.carry_fee_note}
+                      onChange={(event) =>
+                        updateItem(item.id, { carry_fee_note: event.target.value })
+                      }
+                    />
+                  </fieldset>
+                  <fieldset className="space-y-2 rounded-md border border-border p-2">
+                    <legend className="px-1 text-xs font-medium">Order fee</legend>
+                    <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-2">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        aria-label={`Order fee amount for item ${index + 1}`}
+                        placeholder="Amount"
+                        value={item.order_fee}
+                        onChange={(event) =>
+                          updateItem(item.id, { order_fee: event.target.value })
+                        }
+                      />
+                      <Select
+                        value={item.order_fee_currency}
+                        onValueChange={(value) =>
+                          updateItem(item.id, { order_fee_currency: value as Currency })
+                        }
+                      >
+                        <SelectTrigger aria-label={`Order fee currency for item ${index + 1}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CURRENCIES.map((currency) => (
+                            <SelectItem key={currency} value={currency}>
+                              {currency}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Input
+                      aria-label={`Order fee note for item ${index + 1}`}
+                      placeholder="Fee note (optional)"
+                      value={item.order_fee_note}
+                      onChange={(event) =>
+                        updateItem(item.id, { order_fee_note: event.target.value })
+                      }
+                    />
+                  </fieldset>
                 </div>
               );
             })}
@@ -536,77 +665,6 @@ function StockInPage() {
             </div>
           </div>
 
-          <fieldset className="space-y-3 rounded-md border border-border p-3">
-            <legend className="px-1 text-sm font-medium">Carry fee</legend>
-            <p className="text-xs text-muted-foreground">
-              Carry and order fees are applied once to the whole stock-in order.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                type="number"
-                step="0.01"
-                min={0}
-                placeholder="Fee amount"
-                value={form.carry_fee}
-                onChange={(e) => setForm({ ...form, carry_fee: e.target.value })}
-              />
-              <Select
-                value={form.carry_fee_currency}
-                onValueChange={(v) => setForm({ ...form, carry_fee_currency: v as Currency })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CURRENCIES.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {c}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <Input
-              placeholder="Fee name / description (optional)"
-              value={form.carry_fee_note}
-              onChange={(e) => setForm({ ...form, carry_fee_note: e.target.value })}
-            />
-          </fieldset>
-
-          <fieldset className="space-y-3 rounded-md border border-border p-3">
-            <legend className="px-1 text-sm font-medium">Order fee</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                type="number"
-                step="0.01"
-                min={0}
-                placeholder="Fee amount"
-                value={form.order_fee}
-                onChange={(e) => setForm({ ...form, order_fee: e.target.value })}
-              />
-              <Select
-                value={form.order_fee_currency}
-                onValueChange={(v) => setForm({ ...form, order_fee_currency: v as Currency })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CURRENCIES.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {c}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <Input
-              placeholder="Fee name / description (optional)"
-              value={form.order_fee_note}
-              onChange={(e) => setForm({ ...form, order_fee_note: e.target.value })}
-            />
-          </fieldset>
-
           <div className="space-y-2">
             <Label>Supplier / source</Label>
             <Input
@@ -629,12 +687,12 @@ function StockInPage() {
               <span className="font-medium">{money(goods, form.currency)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Carry fee</span>
-              <span>{money(Number(form.carry_fee) || 0, form.carry_fee_currency)}</span>
+              <span className="text-muted-foreground">Total carry fees</span>
+              <span>{feeTotal("carry_fee", "carry_fee_currency")}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Order fee</span>
-              <span>{money(Number(form.order_fee) || 0, form.order_fee_currency)}</span>
+              <span className="text-muted-foreground">Total order fees</span>
+              <span>{feeTotal("order_fee", "order_fee_currency")}</span>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
               Fees are kept in their own currency and are not converted automatically.
