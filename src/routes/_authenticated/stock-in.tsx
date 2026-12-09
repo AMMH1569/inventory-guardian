@@ -154,8 +154,6 @@ function StockInPage() {
         );
       }
       if (form.items.length === 0) throw new Error("Add at least one product");
-      if (form.items.some((item) => item.unit === "bottle") && form.currency !== "MMK")
-        throw new Error("Liquor bottle prices are calculated in MMK. Set the order currency to MMK.");
       for (const [index, item] of form.items.entries()) {
         if (!item.product_id) throw new Error(`Choose a product for item ${index + 1}`);
         if (!isUnit(item.unit)) throw new Error(`Choose a valid unit for item ${index + 1}`);
@@ -385,8 +383,6 @@ function StockInPage() {
                                       }
                                       setForm((current) => ({
                                         ...current,
-                                        currency:
-                                          selectedUnit === "bottle" ? "MMK" : current.currency,
                                         items: current.items.map((currentItem) =>
                                           currentItem.id === item.id
                                             ? {
@@ -461,7 +457,6 @@ function StockInPage() {
                           }
                           setForm((current) => ({
                             ...current,
-                            currency: unit === "bottle" ? "MMK" : current.currency,
                             items: current.items.map((currentItem) =>
                               currentItem.id === item.id
                                 ? {
@@ -526,7 +521,6 @@ function StockInPage() {
               <Select
                 value={form.currency}
                 onValueChange={(v) => setForm({ ...form, currency: v as Currency })}
-                disabled={form.items.some((item) => item.unit === "bottle")}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -539,11 +533,6 @@ function StockInPage() {
                   ))}
                 </SelectContent>
               </Select>
-              {form.items.some((item) => item.unit === "bottle") ? (
-                <p className="text-xs text-muted-foreground">
-                  Bottle prices use the formula; all item prices in this order are in MMK.
-                </p>
-              ) : null}
             </div>
           </div>
 

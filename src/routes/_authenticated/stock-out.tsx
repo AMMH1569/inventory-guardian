@@ -178,10 +178,6 @@ function StockOutPage() {
       if (!form.shop_id && !form.customer_name.trim())
         throw new Error("Choose a shop or enter a customer name");
       if (form.items.length === 0) throw new Error("Add at least one product");
-      if (form.items.some((item) => item.unit === "bottle") && form.currency !== "MMK")
-        throw new Error(
-          "Liquor bottle prices are calculated in MMK. Set the order currency to MMK.",
-        );
       for (const [index, item] of form.items.entries()) {
         if (!item.product_id) throw new Error(`Choose a product for item ${index + 1}`);
         if (!isUnit(item.unit)) throw new Error(`Choose a valid unit for item ${index + 1}`);
@@ -536,8 +532,6 @@ function StockOutPage() {
                                       }
                                       setForm((current) => ({
                                         ...current,
-                                        currency:
-                                          selectedUnit === "bottle" ? "MMK" : current.currency,
                                         items: current.items.map((currentItem) =>
                                           currentItem.id === item.id
                                             ? {
@@ -578,11 +572,6 @@ function StockOutPage() {
                         </Command>
                       </PopoverContent>
                     </Popover>
-                    {form.items.some((item) => item.unit === "bottle") ? (
-                      <p className="text-xs text-muted-foreground">
-                        Bottle prices use the formula; all item prices in this order are in MMK.
-                      </p>
-                    ) : null}
                   </div>
                   <div className="space-y-3">
                     <div className="space-y-2">
@@ -615,7 +604,6 @@ function StockOutPage() {
                           }
                           setForm((current) => ({
                             ...current,
-                            currency: unit === "bottle" ? "MMK" : current.currency,
                             items: current.items.map((currentItem) =>
                               currentItem.id === item.id
                                 ? {
@@ -688,7 +676,6 @@ function StockOutPage() {
               <Select
                 value={form.currency}
                 onValueChange={(v) => setForm({ ...form, currency: v as Currency })}
-                disabled={form.items.some((item) => item.unit === "bottle")}
               >
                 <SelectTrigger id="stock-out-currency">
                   <SelectValue />
