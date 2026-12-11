@@ -535,7 +535,7 @@ function StockInPage() {
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor={`stock-in-price-${item.id}`}>
-                        Amount / price per {item.unit}
+                        Unit price per {item.unit}
                       </Label>
                       <Input
                         id={`stock-in-price-${item.id}`}
@@ -547,6 +547,15 @@ function StockInPage() {
                           updateItem(item.id, { unit_price: event.target.value })
                         }
                       />
+                      <p className="text-right text-xs text-muted-foreground">
+                        Product total:{" "}
+                        <span className="font-medium text-foreground">
+                          {money(
+                            (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
+                            form.currency,
+                          )}
+                        </span>
+                      </p>
                     </div>
                   </div>
                   <fieldset className="space-y-2 rounded-md border border-border p-2">
@@ -718,6 +727,7 @@ function StockInPage() {
                 <TableHead>Product</TableHead>
                 <TableHead className="text-right">Qty</TableHead>
                 <TableHead className="text-right">Unit price</TableHead>
+                <TableHead className="text-right">Line total</TableHead>
                 <TableHead className="text-right">Carry fee</TableHead>
                 <TableHead className="text-right">Order fee</TableHead>
                 <TableHead>Supplier</TableHead>
@@ -739,6 +749,9 @@ function StockInPage() {
                     ) ?? m.unit}
                   </TableCell>
                   <TableCell className="text-right">{money(m.unit_price, m.currency)}</TableCell>
+                  <TableCell className="text-right font-medium">
+                    {money(m.amount, m.currency)}
+                  </TableCell>
                   <TableCell className="text-right">
                     {money(m.carry_fee, m.carry_fee_currency)}
                   </TableCell>
@@ -756,7 +769,7 @@ function StockInPage() {
               ))}
               {(recent.data ?? []).length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={10} className="py-8 text-center text-muted-foreground">
                     No incoming records yet.
                   </TableCell>
                 </TableRow>
