@@ -655,6 +655,67 @@ export type Database = {
         }
         Relationships: []
       }
+      united42_products_backup: {
+        Row: {
+          archived_at: string | null
+          brand_id: string | null
+          category_id: string | null
+          cost_amount: number | null
+          cost_currency: string | null
+          created_at: string | null
+          created_by: string | null
+          current_stock: number | null
+          id: string | null
+          image_url: string | null
+          min_stock: number | null
+          name: string | null
+          note: string | null
+          sku: string | null
+          status: string | null
+          unit: string | null
+          updated_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          archived_at?: string | null
+          brand_id?: string | null
+          category_id?: string | null
+          cost_amount?: number | null
+          cost_currency?: string | null
+          created_at?: string | null
+          created_by?: string | null
+          current_stock?: number | null
+          id?: string | null
+          image_url?: string | null
+          min_stock?: number | null
+          name?: string | null
+          note?: string | null
+          sku?: string | null
+          status?: string | null
+          unit?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          archived_at?: string | null
+          brand_id?: string | null
+          category_id?: string | null
+          cost_amount?: number | null
+          cost_currency?: string | null
+          created_at?: string | null
+          created_by?: string | null
+          current_stock?: number | null
+          id?: string | null
+          image_url?: string | null
+          min_stock?: number | null
+          name?: string | null
+          note?: string | null
+          sku?: string | null
+          status?: string | null
+          unit?: string | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           created_at: string
