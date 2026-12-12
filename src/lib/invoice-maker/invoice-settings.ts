@@ -113,7 +113,7 @@ export function formatPaymentMethods(methods: PaymentMethod[]) {
 
   const lines = [...accountsByName].flatMap(([accountName, accounts]) => [
     accountName,
-    ...[...accounts].map(([accountNumber, labels]) => `${accountNumber} (${labels.join(" / ")})`),
+    ...[...accounts].map(([accountNumber, labels]) => `${labels.join(" / ")} - ${accountNumber}`),
   ]);
   return lines.join("\n");
 }

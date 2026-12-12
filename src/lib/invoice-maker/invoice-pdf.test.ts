@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { computeTotals, type Invoice, type LineItem } from "./invoice-pdf.ts";
+import { DEFAULT_PAYMENT_METHODS, formatPaymentMethods } from "./invoice-settings.ts";
 
 function makeInvoice(overrides: Partial<Invoice> = {}): Invoice {
   return {
@@ -32,6 +33,20 @@ function makeItem(overrides: Partial<LineItem> = {}): LineItem {
     ...overrides,
   };
 }
+
+describe("default invoice payment details", () => {
+  it("formats the default methods in the requested order and layout", () => {
+    assert.equal(
+      formatPaymentMethods(DEFAULT_PAYMENT_METHODS),
+      [
+        "Yamin Shwe Sin Kyaw",
+        "KBZ Pay / AYA Pay - 095203082",
+        "KBZ Special - 20913720900190501",
+        "AYA Special - 40029192102",
+      ].join("\n"),
+    );
+  });
+});
 
 describe("invoice carry fee totals", () => {
   it("calculates 14 and 18 bottle carry fees separately and sums to 960,000 MMK", () => {
