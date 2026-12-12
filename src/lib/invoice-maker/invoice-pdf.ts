@@ -5,7 +5,7 @@ import {
   LEGACY_INVOICE_DEFAULT_UNIT,
   UNITS,
   type Unit,
-} from "@/lib/invoice-maker/units";
+} from "./units.ts";
 
 export { DEFAULT_UNIT, isUnit, UNITS } from "@/lib/invoice-maker/units";
 export type { Unit } from "@/lib/invoice-maker/units";
@@ -54,6 +54,9 @@ export type LineItem = {
   productName?: string;
   /** Snapshotted category name for stable historical invoice rendering. */
   categoryName?: string;
+  /** Carry fee charged per item unit; absent on legacy invoices. */
+  carryFeeRate?: number | string;
+  carryFeeCurrency?: Currency;
 };
 
 export type Invoice = {
@@ -77,6 +80,8 @@ export type Invoice = {
   discount: number;
   shippingFee: number;
   deliveryFee: number;
+  orderFee?: number | string;
+  orderFeeCurrency?: Currency;
   notes: string;
   paymentDetails: string;
   /** Optional for backward compatibility — defaults to "unpaid". */
@@ -101,20 +106,40 @@ export function normalizeItem(item: LineItem): Required<Pick<LineItem, "unit">> 
     unit: (UNITS as readonly string[]).includes(item.unit as string)
       ? (item.unit as Unit)
       : LEGACY_INVOICE_DEFAULT_UNIT,
-    quantity: Number(item.quantity) || 0,
-    rate: Number(item.rate) || 0,
+    quantity: parseInvoiceNumber(item.quantity),
+    rate: parseInvoiceNumber(item.rate),
+    carryFeeRate: parseInvoiceNumber(item.carryFeeRate),
   };
 }
 
 export function normalizeInvoice(invoice: Invoice): Invoice {
+  const currency = isCurrency(invoice.currency) ? invoice.currency : "USD";
   return {
     ...invoice,
     // Old invoices only had issueDate/dueDate — reuse them as the single date.
     date: invoice.date || invoice.issueDate || invoice.dueDate || "",
-    currency: isCurrency(invoice.currency) ? invoice.currency : "USD",
+    currency,
     paymentStatus: invoice.paymentStatus === "paid" ? "paid" : "unpaid",
     items: (invoice.items ?? []).map(normalizeItem),
+    discount: parseInvoiceNumber(invoice.discount),
+    taxRate: parseInvoiceNumber(invoice.taxRate),
+    shippingFee: parseInvoiceNumber(invoice.shippingFee),
+    deliveryFee: parseInvoiceNumber(invoice.deliveryFee),
+    orderFee: parseInvoiceNumber(invoice.orderFee),
+    orderFeeCurrency: isCurrency(invoice.orderFeeCurrency)
+      ? invoice.orderFeeCurrency
+      : currency,
   };
+}
+
+/** Parses editable or legacy numeric values without accepting partial numbers. */
+export function parseInvoiceNumber(value: unknown): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value !== "string") return 0;
+  const normalized = value.replace(/,/g, "").trim();
+  if (!normalized) return 0;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -141,7 +166,7 @@ export function formatMoney(value: number, currency: Currency) {
 
 /** Quantities keep up to 3 decimals but drop trailing zeros (5.50 -> 5.5). */
 export function formatQuantity(value: number) {
-  const n = roundTo(Number(value) || 0, 3);
+  const n = roundTo(parseInvoiceNumber(value), 3);
   return n.toLocaleString("en-US", { maximumFractionDigits: 3 });
 }
 
@@ -161,6 +186,24 @@ function getPageCount(height: number, pageHeight: number) {
 export function calculateLineTotal(item: LineItem, currency: Currency) {
   const it = normalizeItem(item);
   return roundMoney(it.quantity * it.rate, currency);
+}
+
+export function getCarryFeeCurrency(item: LineItem, invoiceCurrency: Currency): Currency {
+  return isCurrency(item.carryFeeCurrency) ? item.carryFeeCurrency : invoiceCurrency;
+}
+
+export function calculateCarryFeeTotal(item: LineItem, currency: Currency) {
+  const normalized = normalizeItem(item);
+  return roundMoney(normalized.quantity * parseInvoiceNumber(normalized.carryFeeRate), currency);
+}
+
+export function formatCarryCalculation(item: LineItem, invoiceCurrency: Currency) {
+  const normalized = normalizeItem(item);
+  const currency = getCarryFeeCurrency(item, invoiceCurrency);
+  return `${formatQuantity(normalized.quantity)} × ${formatMoney(
+    parseInvoiceNumber(normalized.carryFeeRate),
+    currency,
+  )} = ${formatMoney(calculateCarryFeeTotal(normalized, currency), currency)}`;
 }
 
 export function calculateSubtotal(items: LineItem[], currency: Currency) {
@@ -184,11 +227,11 @@ export function calculateTotalKg(items: LineItem[]) {
 }
 
 export function calculateDiscount(subtotal: number, percent: number, currency: Currency) {
-  return roundMoney((subtotal * (Number(percent) || 0)) / 100, currency);
+  return roundMoney((subtotal * parseInvoiceNumber(percent)) / 100, currency);
 }
 
 export function calculateTax(taxable: number, percent: number, currency: Currency) {
-  return roundMoney((taxable * (Number(percent) || 0)) / 100, currency);
+  return roundMoney((taxable * parseInvoiceNumber(percent)) / 100, currency);
 }
 
 export function calculateGrandTotal(parts: {
@@ -211,8 +254,42 @@ export function computeTotals(invoice: Invoice) {
   const subtotal = calculateSubtotal(inv.items, currency);
   const discount = calculateDiscount(subtotal, inv.discount, currency);
   const tax = calculateTax(subtotal - discount, inv.taxRate, currency);
-  const shipping = roundMoney(Number(inv.shippingFee) || 0, currency);
-  const delivery = roundMoney(Number(inv.deliveryFee) || 0, currency);
+  const shipping = roundMoney(parseInvoiceNumber(inv.shippingFee), currency);
+  const delivery = roundMoney(parseInvoiceNumber(inv.deliveryFee), currency);
+  const orderFee = parseInvoiceNumber(inv.orderFee);
+  const orderFeeCurrency = isCurrency(inv.orderFeeCurrency) ? inv.orderFeeCurrency : currency;
+  const carryTotalsByCurrency = Object.fromEntries(
+    CURRENCY_CODES.map((code) => [code, 0]),
+  ) as Record<Currency, number>;
+  for (const item of inv.items) {
+    const carryCurrency = getCarryFeeCurrency(item, currency);
+    carryTotalsByCurrency[carryCurrency] = roundMoney(
+      carryTotalsByCurrency[carryCurrency] + calculateCarryFeeTotal(item, carryCurrency),
+      carryCurrency,
+    );
+  }
+  const currencyTotals = Object.fromEntries(CURRENCY_CODES.map((code) => [code, 0])) as Record<
+    Currency,
+    number
+  >;
+  currencyTotals[currency] = calculateGrandTotal({
+    subtotal,
+    discount,
+    tax,
+    shipping,
+    delivery,
+    currency,
+  });
+  currencyTotals[orderFeeCurrency] = roundMoney(
+    currencyTotals[orderFeeCurrency] + orderFee,
+    orderFeeCurrency,
+  );
+  for (const code of CURRENCY_CODES) {
+    currencyTotals[code] = roundMoney(
+      currencyTotals[code] + carryTotalsByCurrency[code],
+      code,
+    );
+  }
   const totalKg = calculateTotalKg(inv.items);
 
   return {
@@ -221,9 +298,13 @@ export function computeTotals(invoice: Invoice) {
     tax,
     shipping,
     delivery,
+    orderFee: roundMoney(orderFee, orderFeeCurrency),
+    orderFeeCurrency,
+    carryTotalsByCurrency,
+    currencyTotals,
     totalKg,
     hasKg: totalKg > 0,
-    total: calculateGrandTotal({ subtotal, discount, tax, shipping, delivery, currency }),
+    total: currencyTotals[currency],
   };
 }
 

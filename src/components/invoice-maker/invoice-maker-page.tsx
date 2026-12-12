@@ -51,7 +51,9 @@ import {
   CURRENCY_CODES,
   UNITS,
   computeTotals,
+  calculateLineTotal,
   downloadInvoiceImageFiles,
+  formatCarryCalculation,
   formatMoney,
   formatQuantity,
   formatQuantityWithUnit,
@@ -140,12 +142,31 @@ function createFreshInvoice(
     ...(staffCode ? { staffCode } : {}),
     toName: "",
     toDetails: "",
-    items: [{ id: uid(), description: "", quantity: 1, unit: settings.defaultUnit, rate: 0 }],
+    items: [
+      {
+        id: uid(),
+        description: "",
+        quantity: 1,
+        unit: settings.defaultUnit,
+        rate: 0,
+        carryFeeRate: 0,
+        carryFeeCurrency: settings.defaultCurrency,
+      },
+    ],
     discount: 0,
     shippingFee: 0,
     deliveryFee: 0,
+    orderFee: 0,
+    orderFeeCurrency: settings.defaultCurrency,
     notes: settings.defaultNotes,
     paymentDetails: formatPaymentMethods(paymentMethods.filter((method) => method.active)),
+  };
+}
+
+function updateInvoiceCurrency(invoice: Invoice, currency: Currency): Invoice {
+  return {
+    ...invoice,
+    currency,
   };
 }
 
@@ -255,7 +276,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     setInvoice((p) => {
       const staffCode = p.staffCode || staffCodeQuery.data;
       return {
-        ...p,
+        ...updateInvoiceCurrency(p, settings.defaultCurrency),
         businessType: p.businessType ?? businessType,
         invoiceNumber: formatInvoiceNumber(
           businessType === "cargo"
@@ -268,6 +289,10 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
           businessType,
         ),
         currency: settings.defaultCurrency,
+        orderFeeCurrency:
+          p.orderFeeCurrency === p.currency || !p.orderFeeCurrency
+            ? settings.defaultCurrency
+            : p.orderFeeCurrency,
         taxRate: settings.defaultTaxRate,
         paymentStatus: settings.defaultPaymentStatus,
         fromName: company.name,
@@ -276,7 +301,14 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         ...(staffCode ? { staffCode } : {}),
         notes: settings.defaultNotes,
         paymentDetails: initialPaymentDetails,
-        items: p.items.map((i) => ({ ...i, unit: i.unit ?? settings.defaultUnit })),
+        items: p.items.map((i) => ({
+          ...i,
+          unit: i.unit ?? settings.defaultUnit,
+          carryFeeCurrency:
+            i.carryFeeCurrency === p.currency || !i.carryFeeCurrency
+              ? settings.defaultCurrency
+              : i.carryFeeCurrency,
+        })),
       };
     });
   }, [
@@ -628,7 +660,9 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 <Label className="text-xs font-medium">Currency</Label>
                 <Select
                   value={invoice.currency}
-                  onValueChange={(v) => set("currency", v as Currency)}
+                  onValueChange={(v) =>
+                    setInvoice((current) => updateInvoiceCurrency(current, v as Currency))
+                  }
                 >
                   <SelectTrigger className="h-10">
                     <SelectValue />
@@ -782,6 +816,8 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                         quantity: 1,
                         unit: settings.defaultUnit,
                         rate: 0,
+                        carryFeeRate: 0,
+                        carryFeeCurrency: p.currency,
                       },
                     ],
                   }))
@@ -812,29 +848,34 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                               "Set the liquor exchange rate in Settings and add this product's cost to calculate its bottle price.",
                             );
                           }
-                          setInvoice((current) => ({
-                            ...current,
-                            currency: p.unit === "bottle" ? "MMK" : current.currency,
-                            items: current.items.map((currentItem) =>
-                              currentItem.id === item.id
-                                ? {
-                                    ...currentItem,
-                                    inventoryProductId: p.id,
-                                    sku: p.sku,
-                                    productName: p.name,
-                                    unit: p.unit,
-                                    ...(p.category_name ? { categoryName: p.category_name } : {}),
-                                    rate:
-                                      p.unit === "bottle"
-                                        ? (bottlePrice ?? 0)
-                                        : Number(p.cost_amount) || 0,
-                                    description: currentItem.description?.trim()
-                                      ? currentItem.description
-                                      : p.name,
-                                  }
-                                : currentItem,
-                            ),
-                          }));
+                          setInvoice((current) => {
+                            const currencyUpdated = updateInvoiceCurrency(
+                              current,
+                              p.unit === "bottle" ? "MMK" : current.currency,
+                            );
+                            return {
+                              ...currencyUpdated,
+                              items: currencyUpdated.items.map((currentItem) =>
+                                currentItem.id === item.id
+                                  ? {
+                                      ...currentItem,
+                                      inventoryProductId: p.id,
+                                      sku: p.sku,
+                                      productName: p.name,
+                                      unit: p.unit,
+                                      ...(p.category_name ? { categoryName: p.category_name } : {}),
+                                      rate:
+                                        p.unit === "bottle"
+                                          ? (bottlePrice ?? 0)
+                                          : Number(p.cost_amount) || 0,
+                                      description: currentItem.description?.trim()
+                                        ? currentItem.description
+                                        : p.name,
+                                    }
+                                  : currentItem,
+                              ),
+                            };
+                          });
                         }}
                       />
                     </div>
@@ -904,8 +945,51 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
+                  <div className="mt-3 grid grid-cols-[1fr_auto] items-end gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-[10px] uppercase text-muted-foreground">
+                        Carry fee / {item.unit ?? settings.defaultUnit}
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="any"
+                        inputMode="decimal"
+                        value={item.carryFeeRate ?? 0}
+                        onChange={(e) =>
+                          updateItem(item.id, { carryFeeRate: e.target.value })
+                        }
+                        className="h-8"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[10px] uppercase text-muted-foreground">
+                        Carry currency
+                      </Label>
+                      <Select
+                        value={item.carryFeeCurrency ?? invoice.currency}
+                        onValueChange={(value) =>
+                          updateItem(item.id, { carryFeeCurrency: value as Currency })
+                        }
+                      >
+                        <SelectTrigger className="h-8 w-28">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CURRENCY_CODES.map((code) => (
+                            <SelectItem key={code} value={code}>
+                              {code}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
                   <p className="mt-3 text-right text-sm font-semibold tabular-nums">
-                    {formatMoney(item.quantity * item.rate, invoice.currency)}
+                    Goods: {formatMoney(calculateLineTotal(item, invoice.currency), invoice.currency)}
+                  </p>
+                  <p className="text-right text-xs tabular-nums text-muted-foreground">
+                    Carry: {formatCarryCalculation(item, invoice.currency)}
                   </p>
                 </div>
               ))}
@@ -965,6 +1049,37 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 />
               </div>
             </div>
+            <div className="grid grid-cols-[1fr_auto] items-end gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Order Fee</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={invoice.orderFee ?? 0}
+                  onChange={(e) => set("orderFee", e.target.value)}
+                  className="h-10"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Currency</Label>
+                <Select
+                  value={invoice.orderFeeCurrency ?? invoice.currency}
+                  onValueChange={(value) => set("orderFeeCurrency", value as Currency)}
+                >
+                  <SelectTrigger className="h-10 w-28">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CURRENCY_CODES.map((code) => (
+                      <SelectItem key={code} value={code}>
+                        {code}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
             <div className="space-y-2 border-t border-border pt-4 text-sm">
               {settings.showTotalKg && totals.hasKg && (
                 <Row label="Total KG" value={`${formatQuantity(totals.totalKg)} kg`} />
@@ -977,12 +1092,34 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
               />
               <Row label="Shipping fee" value={formatMoney(totals.shipping, invoice.currency)} />
               <Row label="Delivery fee" value={formatMoney(totals.delivery, invoice.currency)} />
-              <div className="flex items-center justify-between border-t border-border pt-3">
-                <span className="font-semibold text-card-foreground">Total Amount</span>
-                <span className="text-lg font-bold tabular-nums text-primary">
-                  {formatMoney(totals.total, invoice.currency)}
-                </span>
-              </div>
+              {totals.orderFee > 0 && (
+                <Row
+                  label={`Order fee (${totals.orderFeeCurrency})`}
+                  value={formatMoney(totals.orderFee, totals.orderFeeCurrency)}
+                />
+              )}
+              {CURRENCY_CODES.filter((code) => totals.carryTotalsByCurrency[code] > 0).map(
+                (code) => (
+                  <Row
+                    key={`carry-${code}`}
+                    label={`Carry fees (${code})`}
+                    value={formatMoney(totals.carryTotalsByCurrency[code], code)}
+                  />
+                ),
+              )}
+              {CURRENCY_CODES.filter(
+                (code) => totals.currencyTotals[code] !== 0 || code === invoice.currency,
+              ).map((code) => (
+                <div
+                  key={`total-${code}`}
+                  className="flex items-center justify-between border-t border-border pt-3"
+                >
+                  <span className="font-semibold text-card-foreground">Total {code}</span>
+                  <span className="text-lg font-bold tabular-nums text-primary">
+                    {formatMoney(totals.currencyTotals[code], code)}
+                  </span>
+                </div>
+              ))}
             </div>
           </section>
 
@@ -1768,7 +1905,11 @@ function HistoryPanel({
                   </div>
                   <p className="mt-1 truncate text-sm text-muted-foreground">
                     {r.invoice.toName || "—"} · {formatDate(r.invoice.date)} ·{" "}
-                    {formatMoney(t.total, r.invoice.currency)}
+                    {CURRENCY_CODES.filter(
+                      (code) => t.currencyTotals[code] !== 0 || code === r.invoice.currency,
+                    )
+                      .map((code) => `${code} ${formatMoney(t.currencyTotals[code], code)}`)
+                      .join(" · ")}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {r.invoice.items

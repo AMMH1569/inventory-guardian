@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/table";
 import { downloadBlob, formatDate, formatDateTime, money, toCsv } from "@/lib/inventory";
 import {
+  CURRENCY_CODES,
   computeTotals,
   formatMoney,
   formatQuantityWithUnit,
@@ -654,8 +655,13 @@ function HistoryPage() {
                             .join(" · ")}
                         </TableCell>
                         <TableCell>
-                          {record.invoice.currency}{" "}
-                          {formatMoney(totals.total, record.invoice.currency)}
+                          {CURRENCY_CODES.filter(
+                            (code) =>
+                              totals.currencyTotals[code] !== 0 ||
+                              code === record.invoice.currency,
+                          )
+                            .map((code) => `${code} ${formatMoney(totals.currencyTotals[code], code)}`)
+                            .join(" · ")}
                         </TableCell>
                         <TableCell className="font-mono">
                           {record.invoice.staffCode || "—"}

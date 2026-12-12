@@ -1,9 +1,12 @@
 import { forwardRef } from "react";
 import {
   computeTotals,
+  calculateLineTotal,
+  formatCarryCalculation,
   formatMoney,
   formatQuantity,
   normalizeInvoice,
+  CURRENCY_CODES,
   type Invoice,
 } from "@/lib/invoice-maker/invoice-pdf";
 import { INVOICE_BRAND_BLUE, type InvoiceSettings } from "@/lib/invoice-maker/invoice-settings";
@@ -223,7 +226,10 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
                   className="py-4 text-right align-top text-sm font-medium tabular-nums"
                   style={{ padding: 16, textAlign: "right", verticalAlign: "top" }}
                 >
-                  {fm(it.quantity * it.rate)}
+                  {fm(calculateLineTotal(it, invoice.currency))}
+                  <p className="mt-1 text-[10px] font-normal text-slate-500">
+                    Carry: {formatCarryCalculation(it, invoice.currency)}
+                  </p>
                 </td>
               </tr>
             ))}
@@ -264,14 +270,34 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           )}
           {totals.shipping > 0 && <Line label="Shipping fee" value={fm(totals.shipping)} />}
           {totals.delivery > 0 && <Line label="Delivery fee" value={fm(totals.delivery)} />}
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-t border-slate-200 pt-4">
-            <span className="whitespace-nowrap text-xs font-bold uppercase tracking-widest">
-              Total Amount
-            </span>
-            <span className="ml-auto basis-full whitespace-nowrap text-right font-serif text-2xl font-semibold tabular-nums">
-              {fm(totals.total)}
-            </span>
-          </div>
+          {totals.orderFee > 0 && (
+            <Line
+              label={`Order fee (${totals.orderFeeCurrency})`}
+              value={formatMoney(totals.orderFee, totals.orderFeeCurrency)}
+            />
+          )}
+          {CURRENCY_CODES.filter((code) => totals.carryTotalsByCurrency[code] > 0).map((code) => (
+            <Line
+              key={`carry-${code}`}
+              label={`Carry fees (${code})`}
+              value={formatMoney(totals.carryTotalsByCurrency[code], code)}
+            />
+          ))}
+          {CURRENCY_CODES.filter(
+            (code) => totals.currencyTotals[code] !== 0 || code === invoice.currency,
+          ).map((code) => (
+            <div
+              key={`total-${code}`}
+              className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-t border-slate-200 pt-4"
+            >
+              <span className="whitespace-nowrap text-xs font-bold uppercase tracking-widest">
+                Total {code}
+              </span>
+              <span className="ml-auto basis-full whitespace-nowrap text-right font-serif text-2xl font-semibold tabular-nums">
+                {formatMoney(totals.currencyTotals[code], code)}
+              </span>
+            </div>
+          ))}
         </div>
       </div>
 
