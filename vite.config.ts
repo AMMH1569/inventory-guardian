@@ -26,11 +26,6 @@ const targetAnonKey =
   envFileVars.SUPABASE_PUBLISHABLE_KEY ||
   "sb_publishable_3goFS5fXbK7g26Q20Zt_iA_qjV_zN7B";
 
-const targetServiceKey =
-  process.env.EXTERNAL_SUPABASE_SERVICE_ROLE_KEY ||
-  envFileVars.SUPABASE_SERVICE_ROLE_KEY ||
-  "";
-
 export default defineConfig({
   tanstackStart: {
     server: { entry: "server" },
@@ -50,10 +45,6 @@ export default defineConfig({
       "process.env['SUPABASE_PUBLISHABLE_KEY']": JSON.stringify(targetAnonKey),
       'process.env["SUPABASE_PUBLISHABLE_KEY"]': JSON.stringify(targetAnonKey),
       "process.env.SUPABASE_PUBLISHABLE_KEY": JSON.stringify(targetAnonKey),
-
-      "process.env['SUPABASE_SERVICE_ROLE_KEY']": JSON.stringify(targetServiceKey),
-      'process.env["SUPABASE_SERVICE_ROLE_KEY"]': JSON.stringify(targetServiceKey),
-      "process.env.SUPABASE_SERVICE_ROLE_KEY": JSON.stringify(targetServiceKey),
     },
   },
 });

@@ -53,11 +53,14 @@ function isErrorLike(value: unknown): value is Error {
 // unhandled-error logging, which this file cannot hook directly — are both
 // recorded for consumeLastCapturedError and expanded before serialization.
 const originalConsoleError = console.error.bind(console);
+const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g;
 console.error = (...args: unknown[]) => {
   const expanded = args.map((arg) => {
-    if (!isErrorLike(arg)) return arg;
-    record(arg);
-    return describeError(arg);
+    if (isErrorLike(arg)) {
+      record(arg);
+      return describeError(arg).replace(EMAIL_PATTERN, "[REDACTED_EMAIL]");
+    }
+    return typeof arg === "string" ? arg.replace(EMAIL_PATTERN, "[REDACTED_EMAIL]") : arg;
   });
   originalConsoleError(...expanded);
 };

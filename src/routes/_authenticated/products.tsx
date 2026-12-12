@@ -598,7 +598,7 @@ function useImageSrc(value: string) {
     }
     supabase.storage
       .from("product-images")
-      .createSignedUrl(value, 3600)
+      .createSignedUrl(value, 300)
       .then(({ data }) => {
         if (active) setSrc(data?.signedUrl ?? null);
       });
