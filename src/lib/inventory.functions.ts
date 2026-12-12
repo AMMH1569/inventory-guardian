@@ -613,7 +613,12 @@ function toCsv(rows: AnyRow[]): string {
   const escape = (v: unknown) => {
     if (v === null || v === undefined) return "";
     let s = typeof v === "object" ? JSON.stringify(v) : String(v);
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    if (
+      typeof v === "string" &&
+      (/^[\t\r]/.test(s) || /^[\s\u0000-\u001F]*[=+\-@]/.test(s))
+    ) {
+      s = `'${s}`;
+    }
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [headers.join(","), ...rows.map((r) => headers.map((h) => escape(r[h])).join(","))].join(
