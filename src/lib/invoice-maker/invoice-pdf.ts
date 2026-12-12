@@ -422,7 +422,7 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
       y: pageCount === 1 ? 0 : y,
       width,
       height: pageHeight,
-      scale: 2,
+      scale: 3,
       backgroundColor: "#ffffff",
       useCORS: true,
       logging: false,
