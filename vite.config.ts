@@ -16,12 +16,16 @@ try {
 
 const targetUrl =
   process.env.EXTERNAL_SUPABASE_URL ||
+  process.env.VITE_SUPABASE_URL ||
+  process.env.SUPABASE_URL ||
   envFileVars.VITE_SUPABASE_URL ||
   envFileVars.SUPABASE_URL ||
   "https://vtvymhcamtpzasixcoty.supabase.co";
 
 const targetAnonKey =
   process.env.EXTERNAL_SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  process.env.SUPABASE_PUBLISHABLE_KEY ||
   envFileVars.VITE_SUPABASE_PUBLISHABLE_KEY ||
   envFileVars.SUPABASE_PUBLISHABLE_KEY ||
   "sb_publishable_3goFS5fXbK7g26Q20Zt_iA_qjV_zN7B";
@@ -32,18 +36,9 @@ export default defineConfig({
   },
   vite: {
     define: {
-      "import.meta.env['VITE_SUPABASE_URL']": JSON.stringify(targetUrl),
-      'import.meta.env["VITE_SUPABASE_URL"]': JSON.stringify(targetUrl),
       "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(targetUrl),
-      "process.env['SUPABASE_URL']": JSON.stringify(targetUrl),
-      'process.env["SUPABASE_URL"]': JSON.stringify(targetUrl),
       "process.env.SUPABASE_URL": JSON.stringify(targetUrl),
-
-      "import.meta.env['VITE_SUPABASE_PUBLISHABLE_KEY']": JSON.stringify(targetAnonKey),
-      'import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"]': JSON.stringify(targetAnonKey),
       "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(targetAnonKey),
-      "process.env['SUPABASE_PUBLISHABLE_KEY']": JSON.stringify(targetAnonKey),
-      'process.env["SUPABASE_PUBLISHABLE_KEY"]': JSON.stringify(targetAnonKey),
       "process.env.SUPABASE_PUBLISHABLE_KEY": JSON.stringify(targetAnonKey),
     },
   },
