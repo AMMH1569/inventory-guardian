@@ -93,9 +93,22 @@ export function formatPaymentMethod(method: PaymentMethod) {
 
 export function formatPaymentMethods(methods: PaymentMethod[]) {
   const accountsByName = new Map<string, Map<string, string[]>>();
-  const orderedMethods = [...methods].sort(
-    (a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label),
-  );
+  const preferredAccountNumbers = [
+    "095203082",
+    "20913720900190501",
+    "40029192102",
+  ];
+  const orderedMethods = [...methods].sort((a, b) => {
+    const accountA = preferredAccountNumbers.indexOf(a.accountNumber.trim());
+    const accountB = preferredAccountNumbers.indexOf(b.accountNumber.trim());
+    const rankA = accountA === -1 ? preferredAccountNumbers.length : accountA;
+    const rankB = accountB === -1 ? preferredAccountNumbers.length : accountB;
+    if (rankA !== rankB) return rankA - rankB;
+    if (rankA === preferredAccountNumbers.length) {
+      return a.sortOrder - b.sortOrder || a.label.localeCompare(b.label);
+    }
+    return a.label.localeCompare(b.label);
+  });
 
   for (const method of orderedMethods) {
     const accountName = method.accountName.trim();

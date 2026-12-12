@@ -46,6 +46,28 @@ describe("default invoice payment details", () => {
       ].join("\n"),
     );
   });
+
+  it("keeps the requested account line order even if database sort values differ", () => {
+    const reordered = DEFAULT_PAYMENT_METHODS.map((method) =>
+      method.id === "kbz-special"
+        ? { ...method, sortOrder: 0 }
+        : method.id === "kbz-pay"
+          ? { ...method, sortOrder: 1 }
+          : method.id === "aya-pay"
+            ? { ...method, sortOrder: 2 }
+            : { ...method, sortOrder: 3 },
+    );
+
+    assert.equal(
+      formatPaymentMethods(reordered),
+      [
+        "Yamin Shwe Sin Kyaw",
+        "KBZ Pay / AYA Pay - 095203082",
+        "KBZ Special - 20913720900190501",
+        "AYA Special - 40029192102",
+      ].join("\n"),
+    );
+  });
 });
 
 describe("invoice carry fee totals", () => {
