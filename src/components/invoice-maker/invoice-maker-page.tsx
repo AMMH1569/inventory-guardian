@@ -53,7 +53,6 @@ import {
   computeTotals,
   calculateLineTotal,
   downloadInvoiceImageFiles,
-  formatCarryCalculation,
   formatMoney,
   formatQuantity,
   formatQuantityWithUnit,
@@ -988,9 +987,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                   <p className="mt-3 text-right text-sm font-semibold tabular-nums">
                     Goods: {formatMoney(calculateLineTotal(item, invoice.currency), invoice.currency)}
                   </p>
-                  <p className="text-right text-xs tabular-nums text-muted-foreground">
-                    Carry: {formatCarryCalculation(item, invoice.currency)}
-                  </p>
                 </div>
               ))}
             </div>
@@ -1097,15 +1093,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                   label={`Order fee (${totals.orderFeeCurrency})`}
                   value={formatMoney(totals.orderFee, totals.orderFeeCurrency)}
                 />
-              )}
-              {CURRENCY_CODES.filter((code) => totals.carryTotalsByCurrency[code] > 0).map(
-                (code) => (
-                  <Row
-                    key={`carry-${code}`}
-                    label={`Carry fees (${code})`}
-                    value={formatMoney(totals.carryTotalsByCurrency[code], code)}
-                  />
-                ),
               )}
               {CURRENCY_CODES.filter(
                 (code) => totals.currencyTotals[code] !== 0 || code === invoice.currency,

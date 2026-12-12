@@ -2,7 +2,6 @@ import { forwardRef } from "react";
 import {
   computeTotals,
   calculateLineTotal,
-  formatCarryCalculation,
   formatMoney,
   formatQuantity,
   normalizeInvoice,
@@ -227,9 +226,6 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
                   style={{ padding: 16, textAlign: "right", verticalAlign: "top" }}
                 >
                   {fm(calculateLineTotal(it, invoice.currency))}
-                  <p className="mt-1 text-[10px] font-normal text-slate-500">
-                    Carry: {formatCarryCalculation(it, invoice.currency)}
-                  </p>
                 </td>
               </tr>
             ))}
@@ -276,13 +272,6 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
               value={formatMoney(totals.orderFee, totals.orderFeeCurrency)}
             />
           )}
-          {CURRENCY_CODES.filter((code) => totals.carryTotalsByCurrency[code] > 0).map((code) => (
-            <Line
-              key={`carry-${code}`}
-              label={`Carry fees (${code})`}
-              value={formatMoney(totals.carryTotalsByCurrency[code], code)}
-            />
-          ))}
           {CURRENCY_CODES.filter(
             (code) => totals.currencyTotals[code] !== 0 || code === invoice.currency,
           ).map((code) => (
