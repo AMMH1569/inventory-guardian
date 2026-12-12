@@ -743,9 +743,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_set_password: {
+        Args: { _new_password: string; _user_id: string }
+        Returns: undefined
+      }
       apply_invoice_deduction: {
         Args: { _lines: Json; _meta?: Json; _reference: string }
         Returns: Json
+      }
+      claim_first_password: {
+        Args: { _email: string; _password: string }
+        Returns: boolean
       }
       get_dashboard_inventory_stats: {
         Args: Record<PropertyKey, never>

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Mail, Pencil, Save, Trash2 } from "lucide-react";
+import { KeyRound, Pencil, Save, Trash2 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/app-shell";
@@ -53,7 +53,6 @@ import {
   updateAccountStaffCode,
   updateAccountStatus,
 } from "@/lib/inventory.functions";
-import { sendPasswordResetEmail } from "@/lib/password-reset";
 
 export const Route = createFileRoute("/_authenticated/staff-management")({
   beforeLoad: async () => {
@@ -84,6 +83,12 @@ function StaffManagementPage() {
     fullName: string;
   } | null>(null);
   const [editPassword, setEditPassword] = useState("");
+  const [passwordAccount, setPasswordAccount] = useState<{
+    id: string;
+    email: string;
+  } | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [accountToDelete, setAccountToDelete] = useState<{
     id: string;
     email: string;
@@ -179,6 +184,23 @@ function StaffManagementPage() {
     onError: (error: Error) => toast.error(error.message),
   });
 
+  const changePasswordMutation = useMutation({
+    mutationFn: async (input: { userId: string; newPassword: string }) => {
+      const { error } = await supabase.rpc("admin_set_password", {
+        _user_id: input.userId,
+        _new_password: input.newPassword,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Password changed");
+      setPasswordAccount(null);
+      setNewPassword("");
+      setConfirmPassword("");
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: (userId: string) => runDeleteAccount({ data: { userId } }),
     onSuccess: () => {
@@ -188,6 +210,28 @@ function StaffManagementPage() {
     },
     onError: (error: Error) => toast.error(error.message),
   });
+
+  function savePassword() {
+    if (!passwordAccount) return;
+    if (newPassword.length < 8) {
+      toast.error("Password must be at least 8 characters");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error("Passwords do not match");
+      return;
+    }
+    changePasswordMutation.mutate({
+      userId: passwordAccount.id,
+      newPassword,
+    });
+  }
+
+  function closePasswordDialog() {
+    setPasswordAccount(null);
+    setNewPassword("");
+    setConfirmPassword("");
+  }
 
   const rows = accounts.data ?? [];
   const activeAdminCount = rows.filter(
@@ -386,6 +430,54 @@ function StaffManagementPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <Dialog
+        open={passwordAccount !== null}
+        onOpenChange={(open) => {
+          if (!open) closePasswordDialog();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change password</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-4 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="staff-new-password">New password</Label>
+              <Input
+                id="staff-new-password"
+                type="password"
+                minLength={8}
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="staff-confirm-password">Confirm password</Label>
+              <Input
+                id="staff-confirm-password"
+                type="password"
+                minLength={8}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={closePasswordDialog}
+              disabled={changePasswordMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button onClick={savePassword} disabled={changePasswordMutation.isPending}>
+              {changePasswordMutation.isPending ? "Saving…" : "Save"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <AlertDialog
         open={accountToDelete !== null}
         onOpenChange={(open) => {
@@ -506,28 +598,17 @@ function StaffManagementPage() {
                       >
                         <Pencil className="size-4" /> Edit
                       </Button>
-                      {!isCurrentUser ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={async () => {
-                            try {
-                              await sendPasswordResetEmail(account.email);
-                              toast.success(
-                                "Password reset email sent if the address is registered",
-                              );
-                            } catch (error) {
-                              toast.error(
-                                error instanceof Error
-                                  ? error.message
-                                  : "Could not send reset email",
-                              );
-                            }
-                          }}
-                        >
-                          <Mail className="size-4" /> Reset password
-                        </Button>
-                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setNewPassword("");
+                          setConfirmPassword("");
+                          setPasswordAccount({ id: account.id, email: account.email });
+                        }}
+                      >
+                        <KeyRound className="size-4" /> Change password
+                      </Button>
                       {!isCurrentUser ? (
                         <Select
                           value={account.role}

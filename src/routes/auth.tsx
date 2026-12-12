@@ -132,13 +132,22 @@ function AuthPage() {
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    let signInResult = await supabase.auth.signInWithPassword({ email, password });
+    if (signInResult.error) {
+      const { data: claimed } = await supabase.rpc("claim_first_password", {
+        _email: email,
+        _password: password,
+      });
+      if (claimed === true) {
+        signInResult = await supabase.auth.signInWithPassword({ email, password });
+      }
+    }
     setLoading(false);
-    if (error) {
-      toast.error(error.message);
+    if (signInResult.error) {
+      toast.error(signInResult.error.message);
       return;
     }
-    const userId = data.user?.id;
+    const userId = signInResult.data.user?.id;
     if (userId) {
       const { data: profile } = await supabase
         .from("profiles")
