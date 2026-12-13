@@ -66,10 +66,19 @@ function AuthPage() {
 
   useEffect(() => {
     setClientReady(true);
-    const queryMode = new URLSearchParams(window.location.search).get("mode");
+    const searchParams = new URLSearchParams(window.location.search);
+    const queryMode = searchParams.get("mode");
     const hashType = new URLSearchParams(window.location.hash.slice(1)).get("type");
     const isRecoveryLink = queryMode === "reset" || hashType === "recovery";
     if (isRecoveryLink) setRecoveryMode(true);
+    if (searchParams.get("forgot") === "1") {
+      setForgotPassword(true);
+      setEmail(searchParams.get("email") ?? "");
+    }
+    if (searchParams.get("password") === "updated") {
+      toast.success("Password updated, please sign in");
+      window.history.replaceState({}, "", "/auth");
+    }
 
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY") setRecoveryMode(true);
