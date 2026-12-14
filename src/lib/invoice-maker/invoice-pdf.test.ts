@@ -101,6 +101,26 @@ describe("default invoice payment details", () => {
 });
 
 describe("invoice carry fee totals", () => {
+  it("includes the per-bottle carry fee in the final invoice total", () => {
+    const totals = computeTotals(
+      makeInvoice({
+        currency: "MMK",
+        items: [
+          makeItem({
+            quantity: 10,
+            rate: 10_000,
+            carryFeeRate: 1_000,
+            carryFeeCurrency: "MMK",
+          }),
+        ],
+      }),
+    );
+
+    assert.equal(totals.subtotal, 100_000);
+    assert.equal(totals.carryTotalsByCurrency.MMK, 10_000);
+    assert.equal(totals.currencyTotals.MMK, 110_000);
+  });
+
   it("keeps goods in the invoice currency and adds a carry fee in its selected currency", () => {
     const totals = computeTotals(
       makeInvoice({
