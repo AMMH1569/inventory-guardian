@@ -266,6 +266,15 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           )}
           {totals.shipping > 0 && <Line label="Shipping fee" value={fm(totals.shipping)} />}
           {totals.delivery > 0 && <Line label="Delivery fee" value={fm(totals.delivery)} />}
+          {CURRENCY_CODES.filter((code) => totals.carryTotalsByCurrency[code] !== 0).map(
+            (code) => (
+              <Line
+                key={`carry-fee-${code}`}
+                label={`Carry fee (${code})`}
+                value={formatMoney(totals.carryTotalsByCurrency[code], code)}
+              />
+            ),
+          )}
           {totals.orderFee > 0 && (
             <Line
               label={`Order fee (${totals.orderFeeCurrency})`}
