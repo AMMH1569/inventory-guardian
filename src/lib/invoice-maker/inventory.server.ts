@@ -190,9 +190,13 @@ export async function reverseStock(
     return responseFailure(res.json, "REVERSE_FAILED", "Inventory reversal failed.", res.status);
   }
   const rawTotalQuantity = res.json["total_quantity"];
+  const isNoOp =
+    res.json["status"] === "not_found" || res.json["idempotent"] === true;
   const totalQuantity =
     rawTotalQuantity === null || rawTotalQuantity === undefined
-      ? null
+      ? isNoOp
+        ? 0
+        : null
       : parseSafeNumber(rawTotalQuantity);
   if (totalQuantity === null) {
     throw new Error("Inventory reversal response contains an invalid total quantity");
