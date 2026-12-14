@@ -326,6 +326,7 @@ export function computeTotals(invoice: Invoice) {
 export async function generateInvoicePdf(node: HTMLElement, invoice: Invoice) {
   const { default: html2canvas } = await import("html2canvas-pro");
   const doc = new jsPDF({ unit: "pt", format: "a4" });
+  await waitForInvoiceAssets(node);
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const bounds = node.getBoundingClientRect();
@@ -405,6 +406,7 @@ export function downloadInvoiceImageFiles(pages: File[]) {
 /** Downloads mobile PNGs automatically, then exposes sharing and manual-save fallbacks. */
 export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) {
   const { default: html2canvas } = await import("html2canvas-pro");
+  await waitForInvoiceAssets(node);
   const bounds = node.getBoundingClientRect();
   const width = Math.max(node.scrollWidth, Math.ceil(bounds.width));
   const height = Math.max(node.scrollHeight, Math.ceil(bounds.height));
@@ -463,7 +465,14 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
       if (error instanceof Error && error.name === "AbortError") {
         return { pageCount, format: "png", action: "cancelled" } satisfies InvoiceImageExportResult;
       }
-      throw error;
+      console.warn("Invoice image sharing failed; downloading the generated image instead.", error);
+      downloadInvoiceImageFiles(pages);
+      return {
+        pageCount,
+        format: "png",
+        action: "manual-save",
+        pages,
+      } satisfies InvoiceImageExportResult;
     }
   }
 
@@ -499,6 +508,37 @@ function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number)
       quality,
     );
   });
+}
+
+async function waitForInvoiceAssets(node: HTMLElement) {
+  await document.fonts.ready;
+  await Promise.all(
+    Array.from(node.querySelectorAll("img")).map(async (image) => {
+      if (!image.complete) {
+        await new Promise<void>((resolve, reject) => {
+          const cleanup = () => {
+            image.removeEventListener("load", onLoad);
+            image.removeEventListener("error", onError);
+          };
+          const onLoad = () => {
+            cleanup();
+            resolve();
+          };
+          const onError = () => {
+            cleanup();
+            reject(new Error("Could not load an invoice image."));
+          };
+          image.addEventListener("load", onLoad, { once: true });
+          image.addEventListener("error", onError, { once: true });
+        });
+      }
+
+      if (image.naturalWidth === 0 || image.naturalHeight === 0) {
+        throw new Error("Could not load an invoice image.");
+      }
+      if (typeof image.decode === "function") await image.decode();
+    }),
+  );
 }
 
 function downloadBlob(blob: Blob, filename: string) {

@@ -101,6 +101,25 @@ describe("default invoice payment details", () => {
 });
 
 describe("invoice carry fee totals", () => {
+  it("keeps goods in the invoice currency and adds a carry fee in its selected currency", () => {
+    const totals = computeTotals(
+      makeInvoice({
+        currency: "MMK",
+        items: [
+          makeItem({
+            quantity: 1,
+            rate: 1_000,
+            carryFeeRate: 100,
+            carryFeeCurrency: "THB",
+          }),
+        ],
+      }),
+    );
+
+    assert.equal(totals.currencyTotals.MMK, 1_000);
+    assert.equal(totals.currencyTotals.THB, 100);
+  });
+
   it("calculates 14 and 18 bottle carry fees separately and sums to 960,000 MMK", () => {
     const totals = computeTotals(
       makeInvoice({

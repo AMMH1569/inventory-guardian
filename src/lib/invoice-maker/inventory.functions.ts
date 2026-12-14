@@ -14,6 +14,11 @@ const missingKey = {
     "Inventory integration is not configured yet. The INVENTORY_API_KEY server secret is missing.",
 };
 
+function handleInventoryError(error: unknown) {
+  if (error instanceof Error && error.message === "MISSING_KEY") return missingKey;
+  throw error;
+}
+
 async function server() {
   return await import("./inventory.server");
 }
@@ -69,8 +74,8 @@ export const deductInventory = createServerFn({ method: "POST" })
     try {
       const { deductStock } = await server();
       return await deductStock(data);
-    } catch {
-      return missingKey;
+    } catch (error) {
+      return handleInventoryError(error);
     }
   });
 
@@ -84,7 +89,7 @@ export const reverseInventory = createServerFn({ method: "POST" })
     try {
       const { reverseStock } = await server();
       return await reverseStock(data.invoice_reference);
-    } catch {
-      return missingKey;
+    } catch (error) {
+      return handleInventoryError(error);
     }
   });

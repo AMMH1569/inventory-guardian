@@ -707,7 +707,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Currency</Label>
+                <Label className="text-xs font-medium">Invoice currency</Label>
                 <Select
                   value={invoice.currency}
                   onValueChange={(v) =>
@@ -730,6 +730,10 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                     Bottle rates use the MMK formula. Currency remains editable.
                   </p>
                 ) : null}
+                <p className="text-xs text-muted-foreground">
+                  This sets the currency for goods and invoice totals. Carry and order fees can use
+                  separate currencies; amounts are not converted automatically.
+                </p>
               </div>
             </div>
             <div className="space-y-1.5">
@@ -1014,7 +1018,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                     </div>
                     <div className="space-y-1">
                       <Label className="text-[10px] uppercase text-muted-foreground">
-                        Carry currency
+                        Carry fee currency
                       </Label>
                       <Select
                         value={item.carryFeeCurrency ?? invoice.currency}
@@ -1114,7 +1118,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Currency</Label>
+                <Label className="text-xs font-medium">Order fee currency</Label>
                 <Select
                   value={invoice.orderFeeCurrency ?? invoice.currency}
                   onValueChange={(value) => set("orderFeeCurrency", value as Currency)}
@@ -1483,11 +1487,10 @@ function InvoiceImageFallbackDialog({
     <Dialog open={files !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Invoice image download started</DialogTitle>
+          <DialogTitle>Invoice image is ready</DialogTitle>
           <DialogDescription>
-            Android: check Gallery, Google Photos, or Downloads. iPhone: check Files → Downloads, or
-            tap Share / Save to Photos and choose Save Image. If your browser blocked the automatic
-            download, use Download image below. Each invoice page is a separate PNG.
+            If your browser did not save the image automatically, use Download image below. To save
+            it to Photos, use Share / Save to Photos. Each invoice page is a separate PNG.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2 sm:flex-row">
