@@ -730,10 +730,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                     Bottle rates use the MMK formula. Currency remains editable.
                   </p>
                 ) : null}
-                <p className="text-xs text-muted-foreground">
-                  This sets the currency for goods and invoice totals. Carry and order fees can use
-                  separate currencies; amounts are not converted automatically.
-                </p>
               </div>
             </div>
             <div className="space-y-1.5">
