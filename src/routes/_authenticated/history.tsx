@@ -46,6 +46,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { downloadBlob, formatDate, formatDateTime, money, toCsv } from "@/lib/inventory";
+import { calculateCarryFeeTotal } from "@/lib/stock-fees";
 import {
   CURRENCY_CODES,
   computeTotals,
@@ -274,6 +275,10 @@ function HistoryPage() {
       currency: m.currency,
       unit_price: m.unit_price ?? "",
       carry_fee: m.carry_fee,
+      carry_fee_total:
+        m.direction === "IN"
+          ? calculateCarryFeeTotal(m.quantity, m.carry_fee)
+          : m.carry_fee,
       order_fee: m.order_fee,
       payment_status: m.payment_status ?? "",
       note: m.note ?? "",

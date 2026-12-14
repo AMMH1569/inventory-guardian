@@ -119,6 +119,13 @@ export function StockMovementEditDialog({
   }, [movement, recipientName, shops]);
 
   const selectedProduct = products.find((product) => product.id === form?.product_id);
+  const carryFeeUnit = selectedProduct
+    ? (getInventoryProductUnit(
+        selectedProduct.unit,
+        selectedProduct.category?.name,
+        selectedProduct.name,
+      ) ?? selectedProduct.unit)
+    : movement?.unit;
   const availableStock = useMemo(() => {
     if (!movement || !selectedProduct) return 0;
     let stock = selectedProduct.current_stock;
@@ -323,7 +330,7 @@ export function StockMovementEditDialog({
             {movement.direction === "IN" ? (
               <>
                 <FeeFields
-                  title="Carry fee"
+                  title={`Carry fee per ${carryFeeUnit ?? "unit"}`}
                   amount={form.carry_fee}
                   currency={form.carry_fee_currency}
                   note={form.carry_fee_note}

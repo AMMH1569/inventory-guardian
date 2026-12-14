@@ -41,6 +41,7 @@ import { StockMovementEditDialog } from "@/components/stock-movement-edit-dialog
 import { normalizeInventoryDefaults, useSharedSettings } from "@/lib/shared-settings";
 import { calculateLiquorBottlePrice } from "@/lib/liquor-pricing";
 import { getCurrentStaffCode } from "@/lib/staff-code";
+import { calculateCarryFeeTotal } from "@/lib/stock-fees";
 import {
   DEFAULT_UNIT,
   getInventoryProductUnit,
@@ -55,7 +56,7 @@ export const Route = createFileRoute("/_authenticated/stock-in")({
       { title: "Stock In — Air Cargo and Liquor Distribution" },
       {
         name: "description",
-        content: "Record incoming inventory with quantity, currency and per-product fees.",
+        content: "Record incoming inventory with quantity, currency and per-unit carry fees.",
       },
       { property: "og:title", content: "Stock In — Air Cargo and Liquor Distribution" },
       { property: "og:description", content: "Record incoming inventory and fees." },
@@ -263,8 +264,16 @@ function StockInPage() {
     const totals = new Map<Currency, number>();
     for (const item of form.items) {
       const amount = safeNumber(item[amountKey]);
-      if (amount > 0) {
-        totals.set(item[currencyKey], (totals.get(item[currencyKey]) ?? 0) + amount);
+      const total =
+        amountKey === "carry_fee"
+          ? calculateCarryFeeTotal(safeNumber(item.quantity), amount)
+          : amount;
+      if (total > 0) {
+        const currency = item[currencyKey];
+        totals.set(
+          currency,
+          calculateCarryFeeTotal(1, (totals.get(currency) ?? 0) + total),
+        );
       }
     }
     return [...totals]
@@ -276,7 +285,7 @@ function StockInPage() {
     <>
       <PageHeader
         title="Stock In"
-        description="Record one or more incoming products in a single order."
+        description="Record incoming products with a per-unit carry fee and an order fee."
       />
       {sharedSettings.isError ? (
         <p
@@ -345,6 +354,10 @@ function StockInPage() {
             {form.items.map((item, index) => {
               const selected = (products.data ?? []).find(
                 (product) => product.id === item.product_id,
+              );
+              const carryFeeTotal = calculateCarryFeeTotal(
+                safeNumber(item.quantity),
+                safeNumber(item.carry_fee),
               );
               return (
                 <div key={item.id} className="space-y-3 rounded-md border border-border p-3">
@@ -571,13 +584,15 @@ function StockInPage() {
                     </div>
                   </div>
                   <fieldset className="space-y-2 rounded-md border border-border p-2">
-                    <legend className="px-1 text-xs font-medium">Carry fee</legend>
+                    <legend className="px-1 text-xs font-medium">
+                      Carry fee per {item.unit}
+                    </legend>
                     <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-2">
                       <Input
                         type="number"
                         step="0.01"
                         min={0}
-                        aria-label={`Carry fee amount for item ${index + 1}`}
+                        aria-label={`Carry fee per ${item.unit} for item ${index + 1}`}
                         placeholder="Amount"
                         value={item.carry_fee}
                         onChange={(event) =>
@@ -602,6 +617,12 @@ function StockInPage() {
                         </SelectContent>
                       </Select>
                     </div>
+                    <p className="text-right text-xs text-muted-foreground">
+                      Total:{" "}
+                      <span className="font-medium text-foreground">
+                        {money(carryFeeTotal, item.carry_fee_currency)}
+                      </span>
+                    </p>
                     <Input
                       aria-label={`Carry fee note for item ${index + 1}`}
                       placeholder="Fee note (optional)"
@@ -740,7 +761,7 @@ function StockInPage() {
                 <TableHead className="text-right">Qty</TableHead>
                 <TableHead className="text-right">Unit price</TableHead>
                 <TableHead className="text-right">Line total</TableHead>
-                <TableHead className="text-right">Carry fee</TableHead>
+                <TableHead className="text-right">Carry fee total</TableHead>
                 <TableHead className="text-right">Order fee</TableHead>
                 <TableHead>Supplier</TableHead>
                 <TableHead>Made by</TableHead>
@@ -765,7 +786,10 @@ function StockInPage() {
                     {money(m.amount, m.currency)}
                   </TableCell>
                   <TableCell className="text-right">
-                    {money(m.carry_fee, m.carry_fee_currency)}
+                    {money(
+                      calculateCarryFeeTotal(m.quantity, m.carry_fee),
+                      m.carry_fee_currency,
+                    )}
                   </TableCell>
                   <TableCell className="text-right">
                     {money(m.order_fee, m.order_fee_currency)}
