@@ -28,6 +28,8 @@ import {
   Calendar,
 } from "lucide-react";
 import { toast } from "sonner";
+import { safeNumber } from "@/lib/safe-number";
+import { getLocalDateString } from "@/lib/date";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,7 +55,9 @@ import {
   computeTotals,
   calculateLineTotal,
   downloadInvoiceImageFiles,
+  formatCarryCalculation,
   formatMoney,
+  formatMoneyWithCurrencyCode,
   formatQuantity,
   formatQuantityWithUnit,
   generateInvoiceImage,
@@ -106,7 +110,7 @@ import {
 } from "@/lib/invoice-maker/inventory-sync";
 import { getCurrentStaffCode } from "@/lib/staff-code";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = getLocalDateString;
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 function companyDetails(company: ReturnType<typeof normalizeCompanySettings>) {
@@ -241,19 +245,33 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     [paymentMethodsQuery.data],
   );
 
-  const [invoice, setInvoice] = useState<Invoice>(() =>
-    createFreshInvoice(
+  const [invoice, setInvoice] = useState<Invoice>(() => {
+    const freshInvoice = createFreshInvoice(
       DEFAULT_SETTINGS,
       DEFAULT_COMPANY_SETTINGS,
       DEFAULT_PAYMENT_METHODS,
       "",
       businessType,
-    ),
-  );
+    );
+    return { ...freshInvoice, invoiceNumber: "" };
+  });
+  const [invoiceReady, setInvoiceReady] = useState(false);
+  const [invoiceReadyError, setInvoiceReadyError] = useState<string | null>(null);
   const selectedPaymentMethod =
     paymentMethods.find(
       (method) => method.active && formatPaymentMethod(method) === invoice.paymentDetails,
     )?.id ?? "custom";
+  const invoiceSetupError =
+    invoiceReadyError ??
+    (sequenceQuery.isError
+      ? "Could not load the next invoice number."
+      : sharedSettingsQuery.isError
+        ? "Could not load invoice settings."
+        : paymentMethodsQuery.isError
+          ? "Could not load shared payment methods."
+          : staffCodeQuery.isError
+            ? "Could not load your staff code."
+            : null);
 
   const applied = useRef(false);
   const defaultPaymentDetails = useRef<string | null>(null);
@@ -262,6 +280,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       !loaded ||
       !sharedSettingsQuery.isSuccess ||
       !sequenceQuery.isSuccess ||
+      sequenceQuery.isFetching ||
       !paymentMethodsQuery.isSuccess ||
       !staffCodeQuery.isSuccess ||
       applied.current
@@ -310,11 +329,14 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         })),
       };
     });
+    setInvoiceReadyError(null);
+    setInvoiceReady(true);
   }, [
     businessType,
     loaded,
     sharedSettingsQuery.isSuccess,
     sequenceQuery.isSuccess,
+    sequenceQuery.isFetching,
     sequenceQuery.data,
     paymentMethodsQuery.isSuccess,
     staffCodeQuery.isSuccess,
@@ -382,6 +404,10 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   const totals = useMemo(() => computeTotals(invoice), [invoice]);
 
   const downloadPdf = async () => {
+    if (!invoiceReady) {
+      toast.error(invoiceSetupError ?? "Invoice details are still loading. Please wait.");
+      return;
+    }
     if (!printRef.current || busy || saving) return;
     setBusy(true);
     try {
@@ -394,7 +420,9 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     }
   };
 
-  const printInvoice = () => window.print();
+  const printInvoice = () => {
+    if (invoiceReady) window.print();
+  };
 
   // Download PDF for a history record via a hidden full-length paper node.
   useEffect(() => {
@@ -452,6 +480,10 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
    */
   const handleSave = async () => {
     if (saving || busy) return;
+    if (!invoiceReady) {
+      toast.error(invoiceSetupError ?? "Invoice details are still loading. Please wait.");
+      return;
+    }
     setSaving(true);
     try {
       let staffCode = editingHistoryId ? invoice.staffCode : undefined;
@@ -538,34 +570,41 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       if (editingHistoryId) {
         pendingHistoryIdRef.current = null;
         setEditingHistoryId(null);
-        setInvoice(createFreshInvoice(settings, company, paymentMethods, staffCode, businessType));
-      } else {
-        try {
-          const nextNumber = await runGetNextInvoiceNumber({ data: { businessType } });
-          qc.setQueryData(sequenceQueryKey, nextNumber);
-          const nextSettings: InvoiceSettings =
-            businessType === "cargo"
-              ? { ...settings, nextCargoInvoiceNumber: nextNumber }
-              : {
-                  ...settings,
-                  nextInvoiceNumber: nextNumber,
-                  nextLiquorInvoiceNumber: nextNumber,
-                };
-          setInvoice(
-            createFreshInvoice(nextSettings, company, paymentMethods, staffCode, businessType),
-          );
-        } catch (error) {
-          const imageStatus = getImageSaveStatus(imageSaveResult, imageSaveError);
-          toast.error(
-            `Invoice saved to history.${imageStatus} The next invoice number could not be updated: ${
-              error instanceof Error ? error.message : "Unknown error"
-            }`,
-          );
-          setInvoice(
-            createFreshInvoice(settings, company, paymentMethods, staffCode, businessType),
-          );
-          return;
-        }
+      }
+      try {
+        const nextNumber = await runGetNextInvoiceNumber({ data: { businessType } });
+        qc.setQueryData(sequenceQueryKey, nextNumber);
+        const nextSettings: InvoiceSettings =
+          businessType === "cargo"
+            ? { ...settings, nextCargoInvoiceNumber: nextNumber }
+            : {
+                ...settings,
+                nextInvoiceNumber: nextNumber,
+                nextLiquorInvoiceNumber: nextNumber,
+              };
+        setInvoice(
+          createFreshInvoice(nextSettings, company, paymentMethods, staffCode, businessType),
+        );
+      } catch (error) {
+        const imageStatus = getImageSaveStatus(imageSaveResult, imageSaveError);
+        const nextInvoice = createFreshInvoice(
+          settings,
+          company,
+          paymentMethods,
+          staffCode,
+          businessType,
+        );
+        setInvoice({ ...nextInvoice, invoiceNumber: "" });
+        setInvoiceReady(false);
+        setInvoiceReadyError(
+          "The invoice was saved, but the next number could not be loaded. Refresh this page before creating another invoice.",
+        );
+        toast.error(
+          `Invoice saved to history.${imageStatus} The next invoice number could not be updated: ${
+            error instanceof Error ? error.message : "Unknown error"
+          }`,
+        );
+        return;
       }
       if (imageSaveError) {
         toast.error(`Invoice saved to history.${getImageSaveStatus(null, imageSaveError)}`);
@@ -639,6 +678,16 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
             Ask an administrator to assign your staff code before saving invoices.
           </p>
         ) : null}
+        {!invoiceReady ? (
+          <p
+            role={invoiceSetupError ? "alert" : "status"}
+            className={`mb-4 text-sm ${invoiceSetupError ? "text-destructive" : "text-muted-foreground"}`}
+          >
+            {invoiceSetupError
+              ? `${invoiceSetupError} Refresh the page before saving or exporting.`
+              : "Loading invoice number and settings…"}
+          </p>
+        ) : null}
 
         <div className="space-y-8">
           {/* General Info */}
@@ -652,6 +701,8 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 <Input
                   value={invoice.invoiceNumber}
                   onChange={(e) => set("invoiceNumber", e.target.value)}
+                  disabled={!invoiceReady}
+                  placeholder={invoiceReady ? undefined : "Loading invoice number…"}
                   className="h-10"
                 />
               </div>
@@ -866,7 +917,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                                       rate:
                                         p.unit === "bottle"
                                           ? (bottlePrice ?? 0)
-                                          : Number(p.cost_amount) || 0,
+                                          : safeNumber(p.cost_amount),
                                       description: currentItem.description?.trim()
                                         ? currentItem.description
                                         : p.name,
@@ -896,7 +947,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                         step="any"
                         inputMode="decimal"
                         value={item.quantity}
-                        onChange={(e) => updateItem(item.id, { quantity: Number(e.target.value) })}
+                        onChange={(e) => updateItem(item.id, { quantity: safeNumber(e.target.value) })}
                         className="h-8"
                       />
                     </div>
@@ -926,7 +977,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                         step="any"
                         inputMode="decimal"
                         value={item.rate}
-                        onChange={(e) => updateItem(item.id, { rate: Number(e.target.value) })}
+                        onChange={(e) => updateItem(item.id, { rate: safeNumber(e.target.value) })}
                         className="h-8"
                       />
                     </div>
@@ -987,6 +1038,11 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                   <p className="mt-3 text-right text-sm font-semibold tabular-nums">
                     Goods: {formatMoney(calculateLineTotal(item, invoice.currency), invoice.currency)}
                   </p>
+                  {safeNumber(item.carryFeeRate) > 0 && (
+                    <p className="text-right text-xs text-muted-foreground tabular-nums">
+                      Carry: {formatCarryCalculation(item, invoice.currency)}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
@@ -1005,7 +1061,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                   min={0}
                   step="any"
                   value={invoice.discount}
-                  onChange={(e) => set("discount", Number(e.target.value))}
+                  onChange={(e) => set("discount", safeNumber(e.target.value))}
                   className="h-10"
                 />
               </div>
@@ -1016,7 +1072,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                   min={0}
                   step="any"
                   value={invoice.taxRate}
-                  onChange={(e) => set("taxRate", Number(e.target.value))}
+                  onChange={(e) => set("taxRate", safeNumber(e.target.value))}
                   className="h-10"
                 />
               </div>
@@ -1029,7 +1085,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                   min={0}
                   step="any"
                   value={invoice.shippingFee}
-                  onChange={(e) => set("shippingFee", Number(e.target.value))}
+                  onChange={(e) => set("shippingFee", safeNumber(e.target.value))}
                   className="h-10"
                 />
               </div>
@@ -1040,7 +1096,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                   min={0}
                   step="any"
                   value={invoice.deliveryFee}
-                  onChange={(e) => set("deliveryFee", Number(e.target.value))}
+                  onChange={(e) => set("deliveryFee", safeNumber(e.target.value))}
                   className="h-10"
                 />
               </div>
@@ -1250,7 +1306,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
           <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
             <Button
               onClick={downloadPdf}
-              disabled={busy || saving}
+              disabled={busy || saving || !invoiceReady}
               className="h-11 w-full min-w-0 justify-center whitespace-nowrap px-2 text-sm font-semibold shadow-lg shadow-primary/10"
             >
               <Download className="mr-2 h-4 w-4" /> {busy ? "Preparing…" : "Download PDF"}
@@ -1258,7 +1314,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
             <Button
               variant="outline"
               className="h-11 w-full min-w-0 justify-center whitespace-nowrap px-2 text-sm font-semibold"
-              disabled={saving || busy}
+              disabled={saving || busy || !invoiceReady}
               onClick={handleSave}
               title="Save invoice to history and prepare its image"
             >
@@ -1269,7 +1325,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
               variant="outline"
               className="h-11 w-full min-w-0 justify-center"
               onClick={printInvoice}
-              disabled={busy || saving}
+              disabled={busy || saving || !invoiceReady}
               aria-label="Print invoice"
               title="Print invoice"
             >
@@ -1312,7 +1368,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
           invoice={invoice}
           settings={settings}
           onDownload={downloadPdf}
-          busy={busy || saving}
+          busy={busy || saving || !invoiceReady}
         />
       </div>
 
@@ -1895,7 +1951,9 @@ function HistoryPanel({
                     {CURRENCY_CODES.filter(
                       (code) => t.currencyTotals[code] !== 0 || code === r.invoice.currency,
                     )
-                      .map((code) => `${code} ${formatMoney(t.currencyTotals[code], code)}`)
+                      .map((code) =>
+                        formatMoneyWithCurrencyCode(t.currencyTotals[code], code),
+                      )
                       .join(" · ")}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">

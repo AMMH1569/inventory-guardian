@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
+import { safeNumber } from "@/lib/safe-number";
 import { PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -48,6 +49,7 @@ function useDashboard() {
           .from("products")
           .select("id, name, sku, current_stock, min_stock, status", { count: "exact" })
           .eq("status", "active")
+          .is("archived_at", null)
           .range(0, 29999),
         supabase
           .from("stock_movements")
@@ -68,12 +70,15 @@ function useDashboard() {
       ]);
       if (products.error) throw products.error;
       if (movements.error) throw movements.error;
+      if (backups.error) throw backups.error;
+      if (audits.error) throw audits.error;
       const { data: stats, error: statsError } = await supabase.rpc(
         "get_dashboard_inventory_stats",
       );
       if (statsError) throw statsError;
       return {
         products: products.data ?? [],
+        totalProductCount: products.count,
         inventoryStats: stats,
         movements: movements.data ?? [],
         backups: backups.data ?? [],
@@ -114,12 +119,18 @@ function StatCard({
 }
 
 function Dashboard() {
-  const { data, isLoading } = useDashboard();
+  const { role } = Route.useRouteContext();
+  const { data, isLoading, isError, error } = useDashboard();
 
   const products = data?.products ?? [];
   const stats = data?.inventoryStats as DashboardStats | undefined;
-  const bottleStock = Number(Number(stats?.bottle_stock ?? 0).toFixed(0));
-  const stockDisplay = `${bottleStock.toLocaleString("en-US")} bottles`;
+  const bottleStock = Math.round(safeNumber(stats?.bottle_stock));
+  const kgStock = safeNumber(stats?.kg_stock);
+  const stockDisplay = stats
+    ? `${bottleStock.toLocaleString("en-US")} bottles · ${kgStock.toLocaleString("en-US", {
+        maximumFractionDigits: 3,
+      })} kg`
+    : "—";
   const low = products.filter((p) => p.current_stock > 0 && p.current_stock <= p.min_stock);
   const out = products.filter((p) => p.current_stock <= 0);
   const lowStockCount = stats?.low_stock ?? low.length;
@@ -153,16 +164,22 @@ function Dashboard() {
             <Button asChild size="sm" variant="outline">
               <Link to="/products">Add product</Link>
             </Button>
-            <Button asChild size="sm" variant="outline">
-              <Link to="/backups">
-                <DatabaseBackup className="size-4" /> Backups
-              </Link>
-            </Button>
+            {role === "admin" ? (
+              <Button asChild size="sm" variant="outline">
+                <Link to="/backups">
+                  <DatabaseBackup className="size-4" /> Backups
+                </Link>
+              </Button>
+            ) : null}
           </>
         }
       />
 
-      {isLoading ? (
+      {isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          Could not load dashboard: {error instanceof Error ? error.message : "Unknown error"}
+        </p>
+      ) : isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
         <div className="space-y-6">
@@ -170,9 +187,9 @@ function Dashboard() {
             <StatCard
               icon={Package}
               label="Total products"
-              value={stats?.total_products ?? 1277}
+              value={stats?.total_products ?? data?.totalProductCount ?? "—"}
             />
-            <StatCard icon={Layers} label="Total stock on hand" value={stockDisplay} />
+            <StatCard icon={Layers} label="Bottles / kg stock" value={stockDisplay} />
             <StatCard
               icon={AlertTriangle}
               label="Low stock"

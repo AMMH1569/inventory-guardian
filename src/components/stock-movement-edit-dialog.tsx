@@ -26,6 +26,7 @@ import type { Currency } from "@/lib/inventory";
 import { CURRENCIES, CURRENCY_LABELS } from "@/lib/inventory";
 import { getInventoryProductUnit } from "@/lib/invoice-maker/units";
 import { supabase } from "@/integrations/supabase/client";
+import { parseSafeNumber, safeNumber } from "@/lib/safe-number";
 import type { Database } from "@/integrations/supabase/types";
 
 type Movement = Database["public"]["Tables"]["stock_movements"]["Row"];
@@ -127,15 +128,25 @@ export function StockMovementEditDialog({
     return stock;
   }, [movement, selectedProduct]);
   const needsNegativeStockApproval =
-    movement?.direction === "OUT" && Number(form?.quantity) > availableStock;
+    movement?.direction === "OUT" && safeNumber(form?.quantity) > availableStock;
 
   const save = useMutation({
     mutationFn: async () => {
       if (!movement || !form) throw new Error("Select a stock movement to edit");
       if (!form.product_id) throw new Error("Choose a product");
-      const quantity = Number(form.quantity);
-      if (!Number.isInteger(quantity) || quantity <= 0)
+      const quantity = parseSafeNumber(form.quantity);
+      if (quantity === null || !Number.isInteger(quantity) || quantity <= 0)
         throw new Error("Quantity must be a whole number above zero");
+
+      const unitPrice = form.unit_price.trim() ? parseSafeNumber(form.unit_price) : null;
+      const carryFee = parseSafeNumber(form.carry_fee);
+      const orderFee = parseSafeNumber(form.order_fee);
+      if (form.unit_price.trim() && unitPrice === null)
+        throw new Error("Unit price must be a valid number");
+      if (unitPrice !== null && unitPrice < 0) throw new Error("Unit price cannot be negative");
+      if (carryFee === null || orderFee === null)
+        throw new Error("Fees must be valid numbers");
+      if (carryFee < 0 || orderFee < 0) throw new Error("Fees cannot be negative");
 
       const matchedShop = shops.find(
         (shop) => shop.name.toLowerCase() === form.recipient.trim().toLowerCase(),
@@ -145,11 +156,11 @@ export function StockMovementEditDialog({
         _product_id: form.product_id,
         _quantity: quantity,
         _currency: form.currency,
-        _unit_price: form.unit_price ? Number(form.unit_price) : null,
-        _carry_fee: form.carry_fee ? Number(form.carry_fee) : 0,
+        _unit_price: unitPrice,
+        _carry_fee: carryFee,
         _carry_fee_currency: form.carry_fee ? form.carry_fee_currency : null,
         _carry_fee_note: form.carry_fee_note || null,
-        _order_fee: form.order_fee ? Number(form.order_fee) : 0,
+        _order_fee: orderFee,
         _order_fee_currency: form.order_fee ? form.order_fee_currency : null,
         _order_fee_note: form.order_fee_note || null,
         _supplier: movement.direction === "IN" ? form.supplier || null : null,

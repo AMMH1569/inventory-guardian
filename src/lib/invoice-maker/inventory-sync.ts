@@ -1,5 +1,6 @@
 import { deductInventory, reverseInventory } from "@/lib/invoice-maker/inventory.functions";
 import { hasInventoryLines, normalizeItem, type Invoice } from "@/lib/invoice-maker/invoice-pdf";
+import { parseSafeNumber } from "@/lib/safe-number";
 
 export type SyncResult =
   | { ok: true; invoice: Invoice }
@@ -26,7 +27,7 @@ function buildLines(invoice: Invoice) {
 /** Lines that have text/quantity but no inventory product selected. */
 export function unlinkedLineCount(invoice: Invoice) {
   return invoice.items.filter(
-    (i) => !i.inventoryProductId && (i.description?.trim() || Number(i.quantity) > 0)
+    (i) => !i.inventoryProductId && (i.description?.trim() || (parseSafeNumber(i.quantity) ?? 0) > 0)
   ).length;
 }
 
@@ -52,9 +53,9 @@ export async function syncInvoiceInventory(
   const linkedItems = invoice.items.filter((i) => !!i.inventoryProductId);
   if (
     linkedItems.some((item) => {
-      const quantity = Number(item.quantity);
+      const quantity = parseSafeNumber(item.quantity);
       return (
-        !Number.isFinite(quantity) ||
+        quantity === null ||
         quantity <= 0 ||
         (item.unit !== "kg" && !Number.isInteger(quantity)) ||
         Number(quantity.toFixed(3)) !== quantity

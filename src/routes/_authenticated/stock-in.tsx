@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { ArrowDownToLine, Check, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
+import { getLocalDateString } from "@/lib/date";
+import { parseSafeNumber, safeNumber } from "@/lib/safe-number";
 import { PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -85,7 +87,7 @@ const empty = {
   currency: "USD" as Currency,
   supplier: "",
   note: "",
-  movement_date: new Date().toISOString().slice(0, 10),
+  movement_date: getLocalDateString(),
 };
 
 function StockInPage() {
@@ -167,29 +169,39 @@ function StockInPage() {
         );
       }
       if (form.items.length === 0) throw new Error("Add at least one product");
-      for (const [index, item] of form.items.entries()) {
+      const stockItems = form.items.map((item, index) => {
         if (!item.product_id) throw new Error(`Choose a product for item ${index + 1}`);
         if (!isUnit(item.unit)) throw new Error(`Choose a valid unit for item ${index + 1}`);
-        const quantity = Number(item.quantity);
-        if (!Number.isInteger(quantity) || quantity <= 0)
+        const quantity = parseSafeNumber(item.quantity);
+        if (quantity === null || !Number.isInteger(quantity) || quantity <= 0)
           throw new Error(`Quantity for item ${index + 1} must be a whole number above zero`);
-        if (item.unit_price && Number(item.unit_price) < 0)
+
+        const unitPrice = item.unit_price.trim()
+          ? parseSafeNumber(item.unit_price)
+          : null;
+        if (item.unit_price.trim() && unitPrice === null)
+          throw new Error(`Unit price for item ${index + 1} must be a valid number`);
+        if (unitPrice !== null && unitPrice < 0)
           throw new Error(`Unit price for item ${index + 1} cannot be negative`);
-        if (Number(item.carry_fee) < 0 || Number(item.order_fee) < 0)
+
+        const carryFee = parseSafeNumber(item.carry_fee);
+        const orderFee = parseSafeNumber(item.order_fee);
+        if (carryFee === null || orderFee === null)
+          throw new Error(`Fees for item ${index + 1} must be valid numbers`);
+        if (carryFee < 0 || orderFee < 0)
           throw new Error(`Fees for item ${index + 1} cannot be negative`);
-      }
-      const stockItems = form.items.map((item) => {
+
         const product = products.data?.find((candidate) => candidate.id === item.product_id);
         if (!product) throw new Error("A selected product is no longer available");
         return {
           product_id: item.product_id,
-          quantity: Number(item.quantity),
-          unit_price: item.unit_price ? Number(item.unit_price) : null,
+          quantity,
+          unit_price: unitPrice,
           unit: item.unit,
-          carry_fee: item.carry_fee ? Number(item.carry_fee) : 0,
+          carry_fee: carryFee,
           carry_fee_currency: item.carry_fee ? item.carry_fee_currency : null,
           carry_fee_note: item.carry_fee_note || null,
-          order_fee: item.order_fee ? Number(item.order_fee) : 0,
+          order_fee: orderFee,
           order_fee_currency: item.order_fee ? item.order_fee_currency : null,
           order_fee_note: item.order_fee_note || null,
         };
@@ -241,7 +253,7 @@ function StockInPage() {
     }));
   };
   const goods = form.items.reduce(
-    (total, item) => total + (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
+    (total, item) => total + safeNumber(item.quantity) * safeNumber(item.unit_price),
     0,
   );
   const feeTotal = (
@@ -250,7 +262,7 @@ function StockInPage() {
   ) => {
     const totals = new Map<Currency, number>();
     for (const item of form.items) {
-      const amount = Number(item[amountKey]) || 0;
+      const amount = safeNumber(item[amountKey]);
       if (amount > 0) {
         totals.set(item[currencyKey], (totals.get(item[currencyKey]) ?? 0) + amount);
       }
@@ -551,7 +563,7 @@ function StockInPage() {
                         Product total:{" "}
                         <span className="font-medium text-foreground">
                           {money(
-                            (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
+                            safeNumber(item.quantity) * safeNumber(item.unit_price),
                             form.currency,
                           )}
                         </span>

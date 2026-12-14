@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { parseSafeNumber } from "@/lib/safe-number";
 import type { Unit } from "@/lib/invoice-maker/units";
 
 export const CURRENCIES = ["USD", "SGD", "THB", "VND", "KRW", "MMK"] as const;
@@ -73,7 +74,9 @@ export type NamedRow = { id: string; name: string; archived_at: string | null };
 
 export function money(value: number | null | undefined, currency?: string | null) {
   if (value === null || value === undefined) return "—";
-  return `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}${
+  const amount = parseSafeNumber(value);
+  if (amount === null) return "—";
+  return `${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}${
     currency ? ` ${currency}` : ""
   }`;
 }

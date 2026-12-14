@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
+import { parseSafeNumber } from "@/lib/safe-number";
 import { PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -136,19 +137,29 @@ function ProductsPage() {
 
   const save = useMutation({
     mutationFn: async (values: FormState) => {
+      const minStock = parseSafeNumber(values.min_stock);
+      if (minStock === null || !Number.isInteger(minStock) || minStock < 0)
+        throw new Error("Minimum stock must be a whole number zero or above");
+      const costAmount = values.cost_amount.trim()
+        ? parseSafeNumber(values.cost_amount)
+        : null;
+      if (values.cost_amount.trim() && costAmount === null)
+        throw new Error("Cost amount must be a valid number");
+      if (costAmount !== null && costAmount < 0)
+        throw new Error("Cost amount cannot be negative");
+
       const payload = {
         name: values.name.trim(),
         sku: values.sku.trim(),
         unit: values.unit,
         image_url: values.image_url.trim() || null,
-        min_stock: Number(values.min_stock) || 0,
-        cost_amount: values.cost_amount ? Number(values.cost_amount) : null,
+        min_stock: minStock,
+        cost_amount: costAmount,
         cost_currency: values.cost_amount ? values.cost_currency : null,
         note: values.note.trim() || null,
         status: values.status,
       };
       if (!payload.name || !payload.sku) throw new Error("Name and SKU are required");
-      if (payload.min_stock < 0) throw new Error("Minimum stock cannot be negative");
       if (values.id) {
         const { error } = await supabase.from("products").update(payload).eq("id", values.id);
         if (error) throw error;

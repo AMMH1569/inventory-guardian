@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Download, Search } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
+import { getLocalDateString } from "@/lib/date";
 import { PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -136,7 +137,7 @@ function InventoryPage() {
           updated_at: p.updated_at,
         })),
       ),
-      `inventory-${new Date().toISOString().slice(0, 10)}.csv`,
+      `inventory-${getLocalDateString()}.csv`,
       "text/csv",
     );
   }

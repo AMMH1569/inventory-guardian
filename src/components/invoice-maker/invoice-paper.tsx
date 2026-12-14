@@ -2,9 +2,11 @@ import { forwardRef } from "react";
 import {
   computeTotals,
   calculateLineTotal,
+  formatCarryCalculation,
   formatMoney,
   formatQuantity,
   normalizeInvoice,
+  parseInvoiceNumber,
   CURRENCY_CODES,
   type Invoice,
 } from "@/lib/invoice-maker/invoice-pdf";
@@ -208,6 +210,11 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
                   >
                     {it.description || "—"}
                   </p>
+                  {parseInvoiceNumber(it.carryFeeRate) > 0 && (
+                    <p className="mt-1 text-xs text-slate-500">
+                      Carry: {formatCarryCalculation(it, invoice.currency)}
+                    </p>
+                  )}
                 </td>
                 <td
                   className="py-4 text-center align-top text-sm text-slate-500"

@@ -1,7 +1,37 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { computeTotals, type Invoice, type LineItem } from "./invoice-pdf.ts";
+import {
+  computeTotals,
+  formatCarryCalculation,
+  formatMoneyWithCurrencyCode,
+  parseInvoiceNumber,
+  type Invoice,
+  type LineItem,
+} from "./invoice-pdf.ts";
 import { DEFAULT_PAYMENT_METHODS, formatPaymentMethods } from "./invoice-settings.ts";
+import { parseSafeNumber } from "../safe-number.ts";
+
+describe("safe numeric parsing", () => {
+  it("accepts grouped finite values, treats empty values as zero, and rejects malformed input", () => {
+    assert.equal(parseSafeNumber("30,000.50"), 30_000.5);
+    assert.equal(parseSafeNumber(""), 0);
+    assert.equal(parseSafeNumber("0"), 0);
+    assert.equal(parseSafeNumber("0.375"), 0.375);
+    assert.equal(parseSafeNumber("12,34"), null);
+    assert.equal(parseSafeNumber(Number.POSITIVE_INFINITY), null);
+    assert.equal(parseInvoiceNumber("not a number"), 0);
+  });
+});
+
+describe("currency totals", () => {
+  it("does not repeat the currency code when it is also the currency symbol", () => {
+    assert.equal(formatMoneyWithCurrencyCode(560_000, "MMK"), "MMK 560,000");
+  });
+
+  it("keeps the currency code when the formatted amount starts with a symbol", () => {
+    assert.equal(formatMoneyWithCurrencyCode(560_000, "THB"), "THB ฿ 560,000.00");
+  });
+});
 
 function makeInvoice(overrides: Partial<Invoice> = {}): Invoice {
   return {
@@ -84,6 +114,13 @@ describe("invoice carry fee totals", () => {
     assert.equal(totals.carryTotalsByCurrency.MMK, 960_000);
     assert.equal(totals.currencyTotals.MMK, 960_000);
     assert.equal(totals.currencyTotals.THB, 3_200);
+    assert.equal(
+      formatCarryCalculation(
+        makeItem({ quantity: 14, carryFeeRate: 30_000, carryFeeCurrency: "MMK" }),
+        "THB",
+      ),
+      "14 × MMK 30,000 = MMK 420,000",
+    );
   });
 
   it("treats an empty carry fee as zero", () => {
@@ -129,5 +166,25 @@ describe("invoice carry fee totals", () => {
 
     assert.equal(beforeRemoval.currencyTotals.MMK, 960_000);
     assert.equal(afterRemoval.currencyTotals.MMK, 420_000);
+  });
+
+  it("keeps large finite product and carry totals numeric", () => {
+    const totals = computeTotals(
+      makeInvoice({
+        items: [
+          makeItem({
+            quantity: 1_000_000,
+            rate: 1_000_000,
+            carryFeeRate: 30_000,
+            carryFeeCurrency: "MMK",
+          }),
+        ],
+      }),
+    );
+
+    assert.equal(totals.subtotal, 1_000_000_000_000);
+    assert.equal(totals.carryTotalsByCurrency.MMK, 30_000_000_000);
+    assert.equal(Number.isFinite(totals.currencyTotals.THB), true);
+    assert.equal(Number.isFinite(totals.currencyTotals.MMK), true);
   });
 });

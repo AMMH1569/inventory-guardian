@@ -1,4 +1,5 @@
 import jsPDF from "jspdf";
+import { parseSafeNumber } from "@/lib/safe-number";
 import {
   DEFAULT_UNIT,
   isUnit,
@@ -134,12 +135,7 @@ export function normalizeInvoice(invoice: Invoice): Invoice {
 
 /** Parses editable or legacy numeric values without accepting partial numbers. */
 export function parseInvoiceNumber(value: unknown): number {
-  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
-  if (typeof value !== "string") return 0;
-  const normalized = value.replace(/,/g, "").trim();
-  if (!normalized) return 0;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : 0;
+  return parseSafeNumber(value) ?? 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -162,6 +158,11 @@ export function formatMoney(value: number, currency: Currency) {
     minimumFractionDigits: c.decimals,
     maximumFractionDigits: c.decimals,
   })}`;
+}
+
+export function formatMoneyWithCurrencyCode(value: number, currency: Currency) {
+  const formatted = formatMoney(value, currency);
+  return formatted.startsWith(`${currency} `) ? formatted : `${currency} ${formatted}`;
 }
 
 /** Quantities keep up to 3 decimals but drop trailing zeros (5.50 -> 5.5). */

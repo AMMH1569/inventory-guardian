@@ -1,6 +1,7 @@
 import { createHmac } from "crypto";
 import { getRequest } from "@tanstack/react-start/server";
 import { isUnit, type Unit } from "@/lib/invoice-maker/units";
+import { parseSafeNumber } from "@/lib/safe-number";
 
 /**
  * Server-only Inventory API client.
@@ -129,13 +130,25 @@ export async function fetchProducts(): Promise<InventoryResult<{ products: Inven
     const p = value;
     const unit = p["unit"];
     if (!isUnit(unit)) throw new Error(`Inventory product ${String(p["id"])} has an invalid unit`);
+    const rawCurrentStock = p["current_stock"];
+    const currentStock =
+      rawCurrentStock === null || rawCurrentStock === undefined
+        ? null
+        : parseSafeNumber(rawCurrentStock);
+    const costAmount =
+      p["cost_amount"] === null || p["cost_amount"] === undefined
+        ? 0
+        : parseSafeNumber(p["cost_amount"]);
+    if (currentStock === null || costAmount === null) {
+      throw new Error(`Inventory product ${String(p["id"])} has invalid numeric data`);
+    }
     return {
       id: String(p["id"]),
       name: String(p["name"] ?? ""),
       sku: String(p["sku"] ?? ""),
       unit,
-      current_stock: Number(p["current_stock"]) || 0,
-      cost_amount: Number(p["cost_amount"]) || 0,
+      current_stock: currentStock,
+      cost_amount: costAmount,
       cost_currency: String(p["cost_currency"] ?? ""),
       category_id: p["category_id"] ? String(p["category_id"]) : null,
       category_name: p["category_name"] ? String(p["category_name"]) : null,
@@ -176,9 +189,17 @@ export async function reverseStock(
   if (!isRecord(res.json) || res.json["ok"] !== true) {
     return responseFailure(res.json, "REVERSE_FAILED", "Inventory reversal failed.", res.status);
   }
+  const rawTotalQuantity = res.json["total_quantity"];
+  const totalQuantity =
+    rawTotalQuantity === null || rawTotalQuantity === undefined
+      ? null
+      : parseSafeNumber(rawTotalQuantity);
+  if (totalQuantity === null) {
+    throw new Error("Inventory reversal response contains an invalid total quantity");
+  }
   return {
     ok: true,
     idempotent: Boolean(res.json["idempotent"]),
-    total_quantity: Number(res.json["total_quantity"]) || 0,
+    total_quantity: totalQuantity,
   };
 }

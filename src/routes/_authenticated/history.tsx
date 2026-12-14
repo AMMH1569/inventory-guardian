@@ -5,6 +5,7 @@ import { Download, Eye, FileJson, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
+import { getLocalDateString } from "@/lib/date";
 import type { Database } from "@/integrations/supabase/types";
 import { PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
@@ -342,7 +343,7 @@ function HistoryPage() {
               onClick={() =>
                 downloadBlob(
                   toCsv(exportRows()),
-                  `history-${new Date().toISOString().slice(0, 10)}.csv`,
+                  `history-${getLocalDateString()}.csv`,
                   "text/csv",
                 )
               }
@@ -355,7 +356,7 @@ function HistoryPage() {
               onClick={() =>
                 downloadBlob(
                   JSON.stringify(exportRows(), null, 2),
-                  `history-${new Date().toISOString().slice(0, 10)}.json`,
+                  `history-${getLocalDateString()}.json`,
                   "application/json",
                 )
               }
@@ -660,7 +661,7 @@ function HistoryPage() {
                               totals.currencyTotals[code] !== 0 ||
                               code === record.invoice.currency,
                           )
-                            .map((code) => `${code} ${formatMoney(totals.currencyTotals[code], code)}`)
+                            .map((code) => formatMoney(totals.currencyTotals[code], code))
                             .join(" · ")}
                         </TableCell>
                         <TableCell className="font-mono">

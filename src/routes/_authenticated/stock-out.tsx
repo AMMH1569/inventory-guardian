@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { ArrowUpFromLine, Check, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
+import { getLocalDateString } from "@/lib/date";
+import { parseSafeNumber, safeNumber } from "@/lib/safe-number";
 import { PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -88,7 +90,7 @@ const empty = {
   currency: "USD" as Currency,
   payment_status: "UNPAID" as "PAID" | "UNPAID",
   note: "",
-  movement_date: new Date().toISOString().slice(0, 10),
+  movement_date: getLocalDateString(),
 };
 
 function StockOutPage() {
@@ -178,20 +180,27 @@ function StockOutPage() {
       if (!form.shop_id && !form.customer_name.trim())
         throw new Error("Choose a shop or enter a customer name");
       if (form.items.length === 0) throw new Error("Add at least one product");
-      for (const [index, item] of form.items.entries()) {
+      const stockItems = form.items.map((item, index) => {
         if (!item.product_id) throw new Error(`Choose a product for item ${index + 1}`);
         if (!isUnit(item.unit)) throw new Error(`Choose a valid unit for item ${index + 1}`);
-        const quantity = Number(item.quantity);
-        if (!Number.isInteger(quantity) || quantity <= 0)
+        const quantity = parseSafeNumber(item.quantity);
+        if (quantity === null || !Number.isInteger(quantity) || quantity <= 0)
           throw new Error(`Quantity for item ${index + 1} must be a whole number above zero`);
-      }
-      const stockItems = form.items.map((item) => {
+
+        const unitPrice = item.unit_price.trim()
+          ? parseSafeNumber(item.unit_price)
+          : null;
+        if (item.unit_price.trim() && unitPrice === null)
+          throw new Error(`Unit price for item ${index + 1} must be a valid number`);
+        if (unitPrice !== null && unitPrice < 0)
+          throw new Error(`Unit price for item ${index + 1} cannot be negative`);
+
         const product = products.data?.find((candidate) => candidate.id === item.product_id);
         if (!product) throw new Error("A selected product is no longer available");
         return {
           product_id: item.product_id,
-          quantity: Number(item.quantity),
-          unit_price: item.unit_price ? Number(item.unit_price) : null,
+          quantity,
+          unit_price: unitPrice,
           unit: item.unit,
           allow_negative: true,
         };
@@ -237,7 +246,7 @@ function StockOutPage() {
     }));
   };
   const saleTotal = form.items.reduce(
-    (total, item) => total + (Number(item.quantity) || 0) * (Number(item.unit_price) || 0),
+    (total, item) => total + safeNumber(item.quantity) * safeNumber(item.unit_price),
     0,
   );
 
@@ -425,7 +434,7 @@ function StockOutPage() {
               const projectedStock =
                 selected === undefined
                   ? null
-                  : selected.current_stock - (Number(item.quantity) || 0);
+                  : selected.current_stock - safeNumber(item.quantity);
               return (
                 <div key={item.id} className="space-y-3 rounded-md border border-border p-3">
                   <div className="flex items-center justify-between">

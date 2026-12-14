@@ -39,7 +39,6 @@ export const Route = createFileRoute("/_authenticated")({
       throw redirect({ to: "/auth" });
     }
     return { user: data.user, role: isAppRole(role) ? role : null };
-    return { user: data.user, role: isAppRole(role) ? role : null };
   },
   component: AuthenticatedLayout,
 });
