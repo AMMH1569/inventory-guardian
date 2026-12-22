@@ -33,6 +33,29 @@ async function requireInvoiceHistoryAccess(context: {
   if (!data?.length) throw new Error("Unauthorized: Staff or Administrator access required");
 }
 
+async function hasExistingInvoiceNumber(
+  supabaseAdmin: SupabaseClient<Database>,
+  businessType: z.infer<typeof businessTypeSchema>,
+  invoiceNumber: string,
+  excludeId?: string | null,
+) {
+  const normalizedNumber = invoiceNumber.trim();
+  if (!normalizedNumber) return false;
+
+  const escapedPattern = normalizedNumber.replace(/[\\%_]/g, "\\$&");
+  let query = supabaseAdmin
+    .from("invoice_history")
+    .select("id")
+    .eq("business_type", businessType)
+    .ilike("invoice_data->>invoiceNumber", escapedPattern)
+    .limit(1);
+  if (excludeId) query = query.neq("id", excludeId);
+
+  const { data, error } = await query;
+  if (error) throw new Error(`Could not verify invoice number: ${error.message}`);
+  return !!data?.length;
+}
+
 export const listInvoiceHistory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => z.object({ businessType: businessTypeFilterSchema }).parse(input))
@@ -92,6 +115,30 @@ export const importInvoiceHistory = createServerFn({ method: "POST" })
     return { imported: data.records.length };
   });
 
+export const checkInvoiceNumber = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .object({
+        businessType: businessTypeSchema,
+        invoiceNumber: z.string(),
+        excludeId: z.string().uuid().nullable().optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await requireInvoiceHistoryAccess(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    return {
+      duplicate: await hasExistingInvoiceNumber(
+        supabaseAdmin,
+        data.businessType,
+        data.invoiceNumber,
+        data.excludeId,
+      ),
+    };
+  });
+
 export const saveInvoiceHistoryRecord = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) =>
@@ -112,6 +159,11 @@ export const saveInvoiceHistoryRecord = createServerFn({ method: "POST" })
       throw new Error("Invoice business type does not match its history");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const invoiceNumber = data.invoice["invoiceNumber"];
+    if (typeof invoiceNumber !== "string") throw new Error("Invoice number is invalid");
+    if (await hasExistingInvoiceNumber(supabaseAdmin, data.businessType, invoiceNumber, data.id)) {
+      throw new Error("DUPLICATE_INVOICE_NUMBER: This invoice number is already in use.");
+    }
     const { data: record, error } = await supabaseAdmin
       .from("invoice_history")
       .upsert(

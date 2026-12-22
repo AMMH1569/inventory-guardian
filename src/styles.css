@@ -188,6 +188,53 @@
   background: #ffffff;
 }
 
+.invoice-paper-compact {
+  padding: 6mm !important;
+}
+
+.invoice-paper-compact .invoice-paper-header {
+  margin-bottom: 16px !important;
+}
+
+.invoice-paper-compact .invoice-paper-metadata {
+  margin-bottom: 12px !important;
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+}
+
+.invoice-paper-compact .invoice-paper-metadata .mb-2,
+.invoice-paper-compact .invoice-paper-footer .mb-2 {
+  margin-bottom: 4px !important;
+}
+
+.invoice-paper-compact table th {
+  padding-bottom: 4px !important;
+}
+
+.invoice-paper-compact .invoice-paper-row > td {
+  padding-top: 4px !important;
+  padding-bottom: 4px !important;
+  font-size: 12px !important;
+  line-height: 1.3 !important;
+}
+
+.invoice-paper-compact .invoice-paper-row p {
+  line-height: 1.3 !important;
+}
+
+.invoice-paper-compact .invoice-paper-totals {
+  margin-top: 14px !important;
+}
+
+.invoice-paper-compact .invoice-paper-footer {
+  margin-top: 14px !important;
+  padding-top: 10px !important;
+}
+
+.invoice-paper-compact .invoice-payment-methods {
+  row-gap: 6px !important;
+}
+
 @media print {
   .no-print {
     display: none !important;

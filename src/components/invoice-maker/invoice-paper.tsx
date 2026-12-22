@@ -27,7 +27,7 @@ export function formatDate(dateStr?: string) {
 type Props = {
   invoice: Invoice;
   settings: InvoiceSettings;
-  /** Both modes grow with invoice content; exports paginate the full paper node. */
+  /** Preview uses one A4 page; print content can grow before fitting to the page. */
   mode?: "preview" | "print";
 };
 
@@ -62,7 +62,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       }`}
       style={{
         width: PAPER_W,
-        minHeight: PAPER_H,
+        ...(mode === "preview" ? { height: PAPER_H } : { minHeight: PAPER_H }),
         border: `6px solid ${INVOICE_BRAND_BLUE}`,
         boxSizing: "border-box",
         padding: 64,
@@ -266,15 +266,13 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           )}
           {totals.shipping > 0 && <Line label="Shipping fee" value={fm(totals.shipping)} />}
           {totals.delivery > 0 && <Line label="Delivery fee" value={fm(totals.delivery)} />}
-          {CURRENCY_CODES.filter((code) => totals.carryTotalsByCurrency[code] !== 0).map(
-            (code) => (
-              <Line
-                key={`carry-fee-${code}`}
-                label={`Carry fee (${code})`}
-                value={formatMoney(totals.carryTotalsByCurrency[code], code)}
-              />
-            ),
-          )}
+          {CURRENCY_CODES.filter((code) => totals.carryTotalsByCurrency[code] !== 0).map((code) => (
+            <Line
+              key={`carry-fee-${code}`}
+              label={`Carry fee (${code})`}
+              value={formatMoney(totals.carryTotalsByCurrency[code], code)}
+            />
+          ))}
           {totals.orderFee > 0 && (
             <Line
               label={`Order fee (${totals.orderFeeCurrency})`}

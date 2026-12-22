@@ -1,12 +1,6 @@
 import jsPDF from "jspdf";
 import { parseSafeNumber } from "@/lib/safe-number";
-import {
-  DEFAULT_UNIT,
-  isUnit,
-  LEGACY_INVOICE_DEFAULT_UNIT,
-  UNITS,
-  type Unit,
-} from "./units.ts";
+import { DEFAULT_UNIT, isUnit, LEGACY_INVOICE_DEFAULT_UNIT, UNITS, type Unit } from "./units.ts";
 
 export { DEFAULT_UNIT, isUnit, UNITS } from "@/lib/invoice-maker/units";
 export type { Unit } from "@/lib/invoice-maker/units";
@@ -127,9 +121,7 @@ export function normalizeInvoice(invoice: Invoice): Invoice {
     shippingFee: parseInvoiceNumber(invoice.shippingFee),
     deliveryFee: parseInvoiceNumber(invoice.deliveryFee),
     orderFee: parseInvoiceNumber(invoice.orderFee),
-    orderFeeCurrency: isCurrency(invoice.orderFeeCurrency)
-      ? invoice.orderFeeCurrency
-      : currency,
+    orderFeeCurrency: isCurrency(invoice.orderFeeCurrency) ? invoice.orderFeeCurrency : currency,
   };
 }
 
@@ -174,10 +166,6 @@ export function formatQuantity(value: number) {
 export function formatQuantityWithUnit(item: LineItem) {
   const it = normalizeItem(item);
   return `${formatQuantity(it.quantity)} ${it.unit}`;
-}
-
-function getPageCount(height: number, pageHeight: number) {
-  return height <= pageHeight * 1.05 ? 1 : Math.ceil(height / pageHeight);
 }
 
 /* ------------------------------------------------------------------ */
@@ -286,10 +274,7 @@ export function computeTotals(invoice: Invoice) {
     orderFeeCurrency,
   );
   for (const code of CURRENCY_CODES) {
-    currencyTotals[code] = roundMoney(
-      currencyTotals[code] + carryTotalsByCurrency[code],
-      code,
-    );
+    currencyTotals[code] = roundMoney(currencyTotals[code] + carryTotalsByCurrency[code], code);
   }
   const totalKg = calculateTotalKg(inv.items);
 
@@ -368,7 +353,7 @@ export async function generateInvoicePdf(node: HTMLElement, invoice: Invoice) {
 
 export type InvoiceImageExportResult = {
   pageCount: number;
-  format: "png" | "zip";
+  format: "png";
   action: "shared" | "downloaded" | "cancelled" | "manual-save";
   pages?: File[];
 };
@@ -412,37 +397,62 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
   const height = Math.max(node.scrollHeight, Math.ceil(bounds.height));
   if (!width || !height) throw new Error("The invoice has no content to export.");
 
-  const pageCssHeight = (width * 297) / 210;
-  const pageCount = getPageCount(height, pageCssHeight);
   const baseName = `Invoice-${invoice.invoiceNumber || "draft"}`;
-  const pages: File[] = [];
-
-  for (let page = 0; page < pageCount; page++) {
-    const y = page * pageCssHeight;
-    const pageHeight = pageCount === 1 ? height : Math.min(pageCssHeight, height - y);
-    const canvas = await html2canvas(node, {
-      x: 0,
-      y: pageCount === 1 ? 0 : y,
-      width,
-      height: pageHeight,
-      scale: 3,
-      backgroundColor: "#ffffff",
-      useCORS: true,
-      logging: false,
-    });
-
-    try {
-      const blob = await canvasToBlob(canvas, "image/png");
-      const filename =
-        pageCount > 1
-          ? `${baseName}-page-${String(page + 1).padStart(3, "0")}.png`
-          : `${baseName}.png`;
-      pages.push(new File([blob], filename, { type: "image/png" }));
-    } finally {
-      canvas.width = 0;
-      canvas.height = 0;
-    }
+  const contentCanvas = await html2canvas(node, {
+    x: 0,
+    y: 0,
+    width,
+    height,
+    scale: 3,
+    backgroundColor: "#ffffff",
+    useCORS: true,
+    logging: false,
+  });
+  if (!contentCanvas.width || !contentCanvas.height) {
+    contentCanvas.width = 0;
+    contentCanvas.height = 0;
+    throw new Error("Could not capture the invoice content.");
   }
+
+  const pageCanvas = document.createElement("canvas");
+  pageCanvas.width = contentCanvas.width;
+  pageCanvas.height = Math.round((pageCanvas.width * 297) / 210);
+  const context = pageCanvas.getContext("2d");
+  if (!context) {
+    contentCanvas.width = 0;
+    contentCanvas.height = 0;
+    pageCanvas.width = 0;
+    pageCanvas.height = 0;
+    throw new Error("Could not prepare the A4 invoice image.");
+  }
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+  const scale = Math.min(
+    pageCanvas.width / contentCanvas.width,
+    pageCanvas.height / contentCanvas.height,
+  );
+  const imageWidth = contentCanvas.width * scale;
+  const imageHeight = contentCanvas.height * scale;
+  context.drawImage(
+    contentCanvas,
+    (pageCanvas.width - imageWidth) / 2,
+    (pageCanvas.height - imageHeight) / 2,
+    imageWidth,
+    imageHeight,
+  );
+
+  let blob: Blob;
+  try {
+    blob = await canvasToBlob(pageCanvas, "image/png");
+  } finally {
+    contentCanvas.width = 0;
+    contentCanvas.height = 0;
+    pageCanvas.width = 0;
+    pageCanvas.height = 0;
+  }
+
+  const pages = [new File([blob], `${baseName}.png`, { type: "image/png" })];
+  const pageCount = 1;
 
   if (isMobileDevice()) {
     // A website cannot silently write to iOS Photos or every Android Gallery.
@@ -476,18 +486,10 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
     }
   }
 
-  if (pages.length === 1) {
-    const page = pages[0];
-    if (!page) throw new Error("Could not generate the invoice image.");
-    downloadBlob(page, page.name);
-    return { pageCount, format: "png", action: "downloaded" } satisfies InvoiceImageExportResult;
-  }
-
-  const zip = new (await import("jszip")).default();
-  pages.forEach((page) => zip.file(page.name, page));
-  const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
-  downloadBlob(blob, `${baseName}-pages.zip`);
-  return { pageCount, format: "zip", action: "downloaded" } satisfies InvoiceImageExportResult;
+  const page = pages[0];
+  if (!page) throw new Error("Could not generate the invoice image.");
+  downloadBlob(page, page.name);
+  return { pageCount, format: "png", action: "downloaded" } satisfies InvoiceImageExportResult;
 }
 
 export function isMobileDevice(

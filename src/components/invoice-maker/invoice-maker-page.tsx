@@ -85,6 +85,7 @@ import {
   addInvoicePaymentMethod,
   listInvoicePaymentMethods,
 } from "@/lib/invoice-maker/payment-methods.functions";
+import { checkInvoiceNumber } from "@/lib/invoice-maker/invoice-history.functions";
 import {
   DEFAULT_COMPANY_SETTINGS,
   normalizeInventoryDefaults,
@@ -94,6 +95,7 @@ import {
 import { calculateLiquorBottlePrice } from "@/lib/liquor-pricing";
 import { InvoiceSettingsDialog } from "@/components/invoice-maker/invoice-settings-dialog";
 import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
+import { hasDuplicateInvoiceNumber } from "@/lib/invoice-maker/invoice-number-validation";
 import { getNextInvoiceNumber } from "@/lib/invoice-maker/invoice-settings.functions";
 import {
   InvoicePaper,
@@ -111,6 +113,7 @@ import { getCurrentStaffCode } from "@/lib/staff-code";
 
 const today = getLocalDateString;
 const uid = () => Math.random().toString(36).slice(2, 9);
+const MAX_INVOICE_ITEMS = 10;
 
 function companyDetails(company: ReturnType<typeof normalizeCompanySettings>) {
   return [
@@ -190,6 +193,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   } = useInvoiceHistory(businessType);
   const runListPaymentMethods = useServerFn(listInvoicePaymentMethods);
   const runAddPaymentMethod = useServerFn(addInvoicePaymentMethod);
+  const runCheckInvoiceNumber = useServerFn(checkInvoiceNumber);
   const runGetNextInvoiceNumber = useServerFn(getNextInvoiceNumber);
   const sequenceQueryKey = ["invoice-sequence", businessType] as const;
   const sequenceQuery = useQuery({
@@ -225,6 +229,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   const [busy, setBusy] = useState(false);
   const [recordToDelete, setRecordToDelete] = useState<HistoryRecord | null>(null);
   const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
+  const [viewingHistoryId, setViewingHistoryId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [manualSavePages, setManualSavePages] = useState<File[] | null>(null);
   const [manualSaveInvoiceNumber, setManualSaveInvoiceNumber] = useState("");
@@ -256,6 +261,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   });
   const [invoiceReady, setInvoiceReady] = useState(false);
   const [invoiceReadyError, setInvoiceReadyError] = useState<string | null>(null);
+  const [serverDuplicateInvoiceNumber, setServerDuplicateInvoiceNumber] = useState(false);
   const selectedPaymentMethod =
     paymentMethods.find(
       (method) => method.active && formatPaymentMethod(method) === invoice.paymentDetails,
@@ -371,8 +377,10 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     }
   }, [staffCodeQuery.error]);
 
-  const set = <K extends keyof Invoice>(key: K, value: Invoice[K]) =>
+  const set = <K extends keyof Invoice>(key: K, value: Invoice[K]) => {
+    if (key === "invoiceNumber") setServerDuplicateInvoiceNumber(false);
     setInvoice((p) => ({ ...p, [key]: value }));
+  };
 
   const addPaymentMethodMutation = useMutation({
     mutationFn: async (method: PaymentMethod) => {
@@ -401,10 +409,27 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     }));
 
   const totals = useMemo(() => computeTotals(invoice), [invoice]);
+  const duplicateInvoiceNumber =
+    hasDuplicateInvoiceNumber(
+      records,
+      businessType,
+      invoice.invoiceNumber,
+      editingHistoryId ?? viewingHistoryId,
+    ) || serverDuplicateInvoiceNumber;
+  const canUseInvoiceNumber = !duplicateInvoiceNumber && !historyLoading && !historyError;
+  const invoiceNumberCheckMessage = duplicateInvoiceNumber
+    ? `This invoice number is already used by another ${businessType} invoice. Choose a different number.`
+    : historyError
+      ? "Could not verify this invoice number. Refresh the page before saving or exporting."
+      : null;
 
   const downloadPdf = async () => {
     if (!invoiceReady) {
       toast.error(invoiceSetupError ?? "Invoice details are still loading. Please wait.");
+      return;
+    }
+    if (!canUseInvoiceNumber) {
+      toast.error(invoiceNumberCheckMessage ?? "Checking invoice number. Please wait.");
       return;
     }
     if (!printRef.current || busy || saving) return;
@@ -420,6 +445,10 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   };
 
   const printInvoice = () => {
+    if (!canUseInvoiceNumber) {
+      toast.error(invoiceNumberCheckMessage ?? "Checking invoice number. Please wait.");
+      return;
+    }
     if (invoiceReady) window.print();
   };
 
@@ -453,6 +482,8 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     setInvoice(record.invoice);
     setView("editor");
     setEditingHistoryId(null);
+    setViewingHistoryId(record.id);
+    setServerDuplicateInvoiceNumber(false);
   };
 
   const editFromHistory = (record: HistoryRecord) => {
@@ -460,6 +491,8 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     setInvoice(record.invoice);
     setView("editor");
     setEditingHistoryId(record.id);
+    setViewingHistoryId(null);
+    setServerDuplicateInvoiceNumber(false);
   };
 
   const onSaveSettings = async (next: InvoiceSettings) => {
@@ -479,6 +512,10 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
    */
   const handleSave = async () => {
     if (saving || busy) return;
+    if (!canUseInvoiceNumber) {
+      toast.error(invoiceNumberCheckMessage ?? "Checking invoice number. Please wait.");
+      return;
+    }
     if (!invoiceReady) {
       toast.error(invoiceSetupError ?? "Invoice details are still loading. Please wait.");
       return;
@@ -503,6 +540,30 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         businessType: invoice.businessType ?? businessType,
         staffCode,
       };
+      try {
+        const numberCheck = await runCheckInvoiceNumber({
+          data: {
+            businessType,
+            invoiceNumber: invoice.invoiceNumber,
+            excludeId: editingHistoryId,
+          },
+        });
+        if (numberCheck.duplicate) {
+          setServerDuplicateInvoiceNumber(true);
+          toast.error(
+            `This invoice number is already used by another ${businessType} invoice. Choose a different number.`,
+          );
+          return;
+        }
+        setServerDuplicateInvoiceNumber(false);
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Could not verify this invoice number. Please try again.",
+        );
+        return;
+      }
 
       // Lock in a stable reference before the first attempt so retries reuse it.
       const reference = ensureReference(invoiceWithStaffCode);
@@ -519,6 +580,9 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
             try {
               await updateHistoryRecord(editingHistoryId, res.invoice);
             } catch (error) {
+              if (error instanceof Error && error.message.includes("DUPLICATE_INVOICE_NUMBER")) {
+                setServerDuplicateInvoiceNumber(true);
+              }
               toast.error(
                 error instanceof Error ? error.message : "Could not update shared invoice history",
               );
@@ -543,6 +607,9 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
           setInvoice(finalInvoice);
         }
       } catch (error) {
+        if (error instanceof Error && error.message.includes("DUPLICATE_INVOICE_NUMBER")) {
+          setServerDuplicateInvoiceNumber(true);
+        }
         toast.error(
           `Inventory was updated, but the invoice could not be saved to shared history: ${
             error instanceof Error ? error.message : "Unknown error"
@@ -570,6 +637,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         pendingHistoryIdRef.current = null;
         setEditingHistoryId(null);
       }
+      setViewingHistoryId(null);
       try {
         const nextNumber = await runGetNextInvoiceNumber({ data: { businessType } });
         qc.setQueryData(sequenceQueryKey, nextNumber);
@@ -700,10 +768,27 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 <Input
                   value={invoice.invoiceNumber}
                   onChange={(e) => set("invoiceNumber", e.target.value)}
-                  disabled={!invoiceReady}
+                  disabled={!invoiceReady || saving}
                   placeholder={invoiceReady ? undefined : "Loading invoice number…"}
-                  className="h-10"
+                  aria-invalid={duplicateInvoiceNumber || !!historyError}
+                  aria-describedby={
+                    duplicateInvoiceNumber || historyError ? "invoice-number-error" : undefined
+                  }
+                  className={`h-10 ${duplicateInvoiceNumber || historyError ? "border-destructive focus-visible:ring-destructive" : ""}`}
                 />
+                {duplicateInvoiceNumber ? (
+                  <p id="invoice-number-error" role="alert" className="text-xs text-destructive">
+                    {invoiceNumberCheckMessage}
+                  </p>
+                ) : historyError ? (
+                  <p id="invoice-number-error" role="alert" className="text-xs text-destructive">
+                    {invoiceNumberCheckMessage}
+                  </p>
+                ) : historyLoading ? (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    Checking invoice number…
+                  </p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium">Invoice currency</Label>
@@ -854,27 +939,38 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 variant="ghost"
                 size="sm"
                 className="h-auto px-2 py-1 text-xs font-semibold text-primary"
+                disabled={invoice.items.length >= MAX_INVOICE_ITEMS}
                 onClick={() =>
-                  setInvoice((p) => ({
-                    ...p,
-                    items: [
-                      ...p.items,
-                      {
-                        id: uid(),
-                        description: "",
-                        quantity: 1,
-                        unit: settings.defaultUnit,
-                        rate: 0,
-                        carryFeeRate: 0,
-                        carryFeeCurrency: p.currency,
-                      },
-                    ],
-                  }))
+                  setInvoice((current) =>
+                    current.items.length >= MAX_INVOICE_ITEMS
+                      ? current
+                      : {
+                          ...current,
+                          items: [
+                            ...current.items,
+                            {
+                              id: uid(),
+                              description: "",
+                              quantity: 1,
+                              unit: settings.defaultUnit,
+                              rate: 0,
+                              carryFeeRate: 0,
+                              carryFeeCurrency: current.currency,
+                            },
+                          ],
+                        },
+                  )
                 }
               >
                 <Plus className="mr-1 h-3.5 w-3.5" /> Add item
               </Button>
             </div>
+            {invoice.items.length >= MAX_INVOICE_ITEMS && (
+              <p role="status" className="text-xs text-muted-foreground">
+                Maximum {MAX_INVOICE_ITEMS} items per invoice. Create another invoice for additional
+                products.
+              </p>
+            )}
             <div className="space-y-4">
               {invoice.items.map((item) => (
                 <div key={item.id} className="rounded-xl border border-border bg-background p-4">
@@ -946,7 +1042,9 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                         step="any"
                         inputMode="decimal"
                         value={item.quantity}
-                        onChange={(e) => updateItem(item.id, { quantity: safeNumber(e.target.value) })}
+                        onChange={(e) =>
+                          updateItem(item.id, { quantity: safeNumber(e.target.value) })
+                        }
                         className="h-8"
                       />
                     </div>
@@ -1005,9 +1103,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                         step="any"
                         inputMode="decimal"
                         value={item.carryFeeRate ?? 0}
-                        onChange={(e) =>
-                          updateItem(item.id, { carryFeeRate: e.target.value })
-                        }
+                        onChange={(e) => updateItem(item.id, { carryFeeRate: e.target.value })}
                         className="h-8"
                       />
                     </div>
@@ -1035,7 +1131,8 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                     </div>
                   </div>
                   <p className="mt-3 text-right text-sm font-semibold tabular-nums">
-                    Goods: {formatMoney(calculateLineTotal(item, invoice.currency), invoice.currency)}
+                    Goods:{" "}
+                    {formatMoney(calculateLineTotal(item, invoice.currency), invoice.currency)}
                   </p>
                 </div>
               ))}
@@ -1309,7 +1406,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
           <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
             <Button
               onClick={downloadPdf}
-              disabled={busy || saving || !invoiceReady}
+              disabled={busy || saving || !invoiceReady || !canUseInvoiceNumber}
               className="h-11 w-full min-w-0 justify-center whitespace-nowrap px-2 text-sm font-semibold shadow-lg shadow-primary/10"
             >
               <Download className="mr-2 h-4 w-4" /> {busy ? "Preparing…" : "Download PDF"}
@@ -1317,7 +1414,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
             <Button
               variant="outline"
               className="h-11 w-full min-w-0 justify-center whitespace-nowrap px-2 text-sm font-semibold"
-              disabled={saving || busy || !invoiceReady}
+              disabled={saving || busy || !invoiceReady || !canUseInvoiceNumber}
               onClick={handleSave}
               title="Save invoice to history and prepare its image"
             >
@@ -1328,7 +1425,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
               variant="outline"
               className="h-11 w-full min-w-0 justify-center"
               onClick={printInvoice}
-              disabled={busy || saving || !invoiceReady}
+              disabled={busy || saving || !invoiceReady || !canUseInvoiceNumber}
               aria-label="Print invoice"
               title="Print invoice"
             >
@@ -1372,6 +1469,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
           settings={settings}
           onDownload={downloadPdf}
           busy={busy || saving || !invoiceReady}
+          downloadDisabled={!canUseInvoiceNumber}
         />
       </div>
 
@@ -1561,32 +1659,26 @@ function InvoicePreview({
   settings,
   onDownload,
   busy,
+  downloadDisabled,
 }: {
   invoice: Invoice;
   settings: InvoiceSettings;
   onDownload: () => void;
   busy: boolean;
+  downloadDisabled: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const paperRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
-  const [paperHeight, setPaperHeight] = useState(PAPER_H);
 
   useEffect(() => {
     const el = containerRef.current;
-    const paper = paperRef.current;
-    if (!el || !paper) return;
+    if (!el) return;
     const update = () => setScale(Math.min(1, el.clientWidth / PAPER_W));
-    const updateHeight = () => setPaperHeight(paper.scrollHeight);
     update();
-    updateHeight();
     const containerObserver = new ResizeObserver(update);
-    const paperObserver = new ResizeObserver(updateHeight);
     containerObserver.observe(el);
-    paperObserver.observe(paper);
     return () => {
       containerObserver.disconnect();
-      paperObserver.disconnect();
     };
   }, []);
 
@@ -1597,7 +1689,7 @@ function InvoicePreview({
         <Button
           size="sm"
           variant="outline"
-          disabled={busy}
+          disabled={busy || downloadDisabled}
           className="shrink-0 border-preview-foreground/20 bg-preview-foreground/10 text-preview-foreground hover:bg-preview-foreground/20 hover:text-preview-foreground"
           onClick={onDownload}
         >
@@ -1605,15 +1697,14 @@ function InvoicePreview({
         </Button>
       </div>
 
-      <div className="rounded-2xl shadow-2xl" style={{ height: paperHeight * scale }}>
+      <div className="rounded-2xl shadow-2xl" style={{ height: PAPER_H * scale }}>
         <div style={{ transform: `scale(${scale})`, transformOrigin: "top left" }}>
-          <InvoicePaper ref={paperRef} invoice={invoice} settings={settings} mode="preview" />
+          <InvoicePaper invoice={invoice} settings={settings} mode="preview" />
         </div>
       </div>
 
       <p className="mt-4 text-center text-xs text-preview-foreground/60">
-        PDFs fit on one A4 page. Long invoices may appear smaller; saved images can span multiple
-        pages.
+        PDFs and saved images fit on one A4 page. Long invoices may appear smaller.
       </p>
     </div>
   );
@@ -1953,9 +2044,7 @@ function HistoryPanel({
                     {CURRENCY_CODES.filter(
                       (code) => t.currencyTotals[code] !== 0 || code === r.invoice.currency,
                     )
-                      .map((code) =>
-                        formatMoneyWithCurrencyCode(t.currencyTotals[code], code),
-                      )
+                      .map((code) => formatMoneyWithCurrencyCode(t.currencyTotals[code], code))
                       .join(" · ")}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
