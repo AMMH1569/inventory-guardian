@@ -81,6 +81,7 @@ export type Invoice = {
   paymentDetails: string;
   /** Optional for backward compatibility — defaults to "unpaid". */
   paymentStatus?: PaymentStatus;
+  isCorrectedCopy?: boolean;
   /** Stable reference used for all inventory deduct/reverse calls. */
   inventoryReference?: string;
   inventoryDeducted?: boolean;

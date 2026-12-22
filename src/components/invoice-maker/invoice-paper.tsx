@@ -131,6 +131,11 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           >
             {paid ? "Paid" : "Unpaid"}
           </span>
+          {invoice.isCorrectedCopy && (
+            <div className="mt-2 inline-block -rotate-2 border-2 border-red-700 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-red-700">
+              Corrected Copy
+            </div>
+          )}
         </div>
       </div>
 
