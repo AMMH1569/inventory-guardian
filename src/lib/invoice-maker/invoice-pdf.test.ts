@@ -3,7 +3,9 @@ import { describe, it } from "node:test";
 import {
   computeTotals,
   formatCarryCalculation,
+  formatMoney,
   formatMoneyWithCurrencyCode,
+  formatMoneyValue,
   parseInvoiceNumber,
   type Invoice,
   type LineItem,
@@ -24,6 +26,16 @@ describe("safe numeric parsing", () => {
 });
 
 describe("currency totals", () => {
+  it("formats invoice line values without a currency symbol", () => {
+    assert.equal(formatMoneyValue(246_000, "MMK"), "246,000");
+    assert.equal(formatMoneyValue(0, "THB"), "0.00");
+  });
+
+  it("keeps currency symbols in existing total formatting", () => {
+    assert.equal(formatMoney(7_740_000, "MMK"), "MMK 7,740,000");
+    assert.equal(formatMoney(0, "THB"), "฿ 0.00");
+  });
+
   it("does not repeat the currency code when it is also the currency symbol", () => {
     assert.equal(formatMoneyWithCurrencyCode(560_000, "MMK"), "MMK 560,000");
   });

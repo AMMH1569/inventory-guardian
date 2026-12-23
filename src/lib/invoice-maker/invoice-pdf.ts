@@ -147,10 +147,15 @@ export function roundMoney(value: number, currency: Currency) {
 
 export function formatMoney(value: number, currency: Currency) {
   const c = CURRENCIES[currency] ?? CURRENCIES.USD;
-  return `${c.symbol} ${roundTo(value, c.decimals).toLocaleString("en-US", {
+  return `${c.symbol} ${formatMoneyValue(value, currency)}`;
+}
+
+export function formatMoneyValue(value: number, currency: Currency) {
+  const c = CURRENCIES[currency] ?? CURRENCIES.USD;
+  return roundTo(value, c.decimals).toLocaleString("en-US", {
     minimumFractionDigits: c.decimals,
     maximumFractionDigits: c.decimals,
-  })}`;
+  });
 }
 
 export function formatMoneyWithCurrencyCode(value: number, currency: Currency) {
