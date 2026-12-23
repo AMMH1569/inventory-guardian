@@ -3,6 +3,7 @@ import {
   computeTotals,
   calculateLineTotal,
   formatMoney,
+  formatMoneyValue,
   formatQuantity,
   normalizeInvoice,
   CURRENCY_CODES,
@@ -192,14 +193,14 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
               <th className="pb-3" style={{ textAlign: "left" }}>
                 Description
               </th>
-              <th className="w-28 pb-3 text-center" style={{ width: 112, textAlign: "center" }}>
+              <th className="pb-3 text-right" style={{ width: 140, textAlign: "right" }}>
+                Rate ({cur})
+              </th>
+              <th className="pb-3 text-center" style={{ width: 100, textAlign: "center" }}>
                 Qty
               </th>
-              <th className="w-28 pb-3 text-right" style={{ width: 112, textAlign: "right" }}>
-                Rate
-              </th>
-              <th className="w-32 pb-3 text-right" style={{ width: 128, textAlign: "right" }}>
-                Amount
+              <th className="pb-3 text-right" style={{ width: 150, textAlign: "right" }}>
+                Amount ({cur})
               </th>
             </tr>
           </thead>
@@ -215,22 +216,22 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
                   </p>
                 </td>
                 <td
+                  className="py-4 text-right align-top text-sm tabular-nums text-slate-500"
+                  style={{ padding: 16, textAlign: "right", verticalAlign: "top" }}
+                >
+                  {formatMoneyValue(it.rate, invoice.currency)}
+                </td>
+                <td
                   className="py-4 text-center align-top text-sm text-slate-500"
                   style={{ padding: 16, textAlign: "center", verticalAlign: "top" }}
                 >
                   {formatQuantity(it.quantity)} {it.unit}
                 </td>
                 <td
-                  className="py-4 text-right align-top text-sm tabular-nums text-slate-500"
-                  style={{ padding: 16, textAlign: "right", verticalAlign: "top" }}
-                >
-                  {fm(it.rate)}
-                </td>
-                <td
                   className="py-4 text-right align-top text-sm font-medium tabular-nums"
                   style={{ padding: 16, textAlign: "right", verticalAlign: "top" }}
                 >
-                  {fm(calculateLineTotal(it, invoice.currency))}
+                  {formatMoneyValue(calculateLineTotal(it, invoice.currency), invoice.currency)}
                 </td>
               </tr>
             ))}
