@@ -28,7 +28,7 @@ export function formatDate(dateStr?: string) {
 type Props = {
   invoice: Invoice;
   settings: InvoiceSettings;
-  /** Preview uses one A4 page; print content can grow before fitting to the page. */
+  /** Both preview and export use the exact one-page A4 frame. */
   mode?: "preview" | "print";
 };
 
@@ -63,7 +63,8 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       }`}
       style={{
         width: PAPER_W,
-        ...(mode === "preview" ? { height: PAPER_H } : { minHeight: PAPER_H }),
+        height: PAPER_H,
+        overflow: "hidden",
         border: `6px solid ${INVOICE_BRAND_BLUE}`,
         boxSizing: "border-box",
         padding: 64,
