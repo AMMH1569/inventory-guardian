@@ -59,7 +59,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
     <div
       ref={ref}
       className={`invoice-paper relative flex flex-col bg-white p-16 text-slate-900 ${
-        invoice.items.length >= 6 ? "invoice-paper-compact" : ""
+        invoice.items.length >= 5 ? "invoice-paper-compact" : ""
       }`}
       style={{
         width: PAPER_W,
