@@ -47,7 +47,6 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
   const fromInitial = invoice.fromName?.trim()?.[0]?.toUpperCase() || "C";
   const paid = invoice.paymentStatus === "paid";
   const accent = settings.accentColor;
-  const showKg = settings.showTotalKg && totals.hasKg;
   const taxLabel = settings.defaultTaxName || "Tax";
   const paymentBlocks = invoice.paymentDetails
     .split(/\n\s*\n/)
@@ -259,18 +258,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           marginTop: 40,
         }}
       >
-        <div>
-          {showKg && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
-                Total Weight
-              </p>
-              <p className="text-lg font-semibold tabular-nums">
-                {formatQuantity(totals.totalKg)} kg
-              </p>
-            </div>
-          )}
-        </div>
+        <div />
         <div className="w-96 space-y-3" style={{ width: 384 }}>
           <Line label="Subtotal" value={fm(totals.subtotal)} />
           {totals.discount > 0 && (
