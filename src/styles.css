@@ -153,14 +153,7 @@
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family:
-      "Inter var",
-      system-ui,
-      -apple-system,
-      "Segoe UI",
-      Roboto,
-      Helvetica,
-      Arial,
-      sans-serif;
+      "Inter var", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 
@@ -197,14 +190,6 @@
 
 .invoice-paper-compact {
   padding: 6mm !important;
-}
-
-.invoice-paper-five-items .invoice-paper-footer {
-  position: absolute;
-  right: 64px;
-  bottom: 64px;
-  left: 64px;
-  margin-top: 0 !important;
 }
 
 .invoice-paper-compact .invoice-paper-header {

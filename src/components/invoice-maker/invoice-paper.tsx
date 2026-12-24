@@ -28,7 +28,7 @@ export function formatDate(dateStr?: string) {
 type Props = {
   invoice: Invoice;
   settings: InvoiceSettings;
-  /** Both preview and export use the exact one-page A4 frame. */
+  /** Preview uses one A4 page; print content can grow before fitting to the page. */
   mode?: "preview" | "print";
 };
 
@@ -47,6 +47,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
   const fromInitial = invoice.fromName?.trim()?.[0]?.toUpperCase() || "C";
   const paid = invoice.paymentStatus === "paid";
   const accent = settings.accentColor;
+  const showKg = settings.showTotalKg && totals.hasKg;
   const taxLabel = settings.defaultTaxName || "Tax";
   const paymentBlocks = invoice.paymentDetails
     .split(/\n\s*\n/)
@@ -58,16 +59,11 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
     <div
       ref={ref}
       className={`invoice-paper relative flex flex-col bg-white p-16 text-slate-900 ${
-        invoice.items.length === 5
-          ? "invoice-paper-five-items"
-          : invoice.items.length >= 6
-            ? "invoice-paper-compact"
-            : ""
+        invoice.items.length >= 6 ? "invoice-paper-compact" : ""
       }`}
       style={{
         width: PAPER_W,
-        height: PAPER_H,
-        overflow: "hidden",
+        ...(mode === "preview" ? { height: PAPER_H } : { minHeight: PAPER_H }),
         border: `6px solid ${INVOICE_BRAND_BLUE}`,
         boxSizing: "border-box",
         padding: 64,
@@ -254,7 +250,18 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           marginTop: 40,
         }}
       >
-        <div />
+        <div>
+          {showKg && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
+                Total Weight
+              </p>
+              <p className="text-lg font-semibold tabular-nums">
+                {formatQuantity(totals.totalKg)} kg
+              </p>
+            </div>
+          )}
+        </div>
         <div className="w-96 space-y-3" style={{ width: 384 }}>
           <Line label="Subtotal" value={fm(totals.subtotal)} />
           {totals.discount > 0 && (
