@@ -410,12 +410,13 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
 
   const totals = useMemo(() => computeTotals(invoice), [invoice]);
   const duplicateInvoiceNumber =
+    serverDuplicateInvoiceNumber ||
     hasDuplicateInvoiceNumber(
       records,
       businessType,
       invoice.invoiceNumber,
       editingHistoryId ?? viewingHistoryId,
-    ) || serverDuplicateInvoiceNumber;
+    );
   const canUseInvoiceNumber = !duplicateInvoiceNumber && !historyLoading && !historyError;
   const invoiceNumberCheckMessage = duplicateInvoiceNumber
     ? `This invoice number is already used by another ${businessType} invoice. Choose a different number.`

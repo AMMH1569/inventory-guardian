@@ -19,6 +19,12 @@ const legacyRecordSchema = z.object({
   invoice: invoiceDataSchema,
 });
 
+function readInvoiceNumber(invoiceData: Json | null | undefined) {
+  if (!invoiceData || typeof invoiceData !== "object" || Array.isArray(invoiceData)) return "";
+  const invoiceNumber = invoiceData["invoiceNumber"];
+  return typeof invoiceNumber === "string" ? invoiceNumber.trim().toLowerCase() : "";
+}
+
 async function requireInvoiceHistoryAccess(context: {
   supabase: SupabaseClient<Database>;
   userId: string;
@@ -39,21 +45,34 @@ async function hasExistingInvoiceNumber(
   invoiceNumber: string,
   excludeId?: string | null,
 ) {
-  const normalizedNumber = invoiceNumber.trim();
+  const normalizedNumber = invoiceNumber.trim().toLowerCase();
   if (!normalizedNumber) return false;
 
-  const escapedPattern = normalizedNumber.replace(/[\\%_]/g, "\\$&");
+  if (excludeId) {
+    const { data: editedRecord, error: editedRecordError } = await supabaseAdmin
+      .from("invoice_history")
+      .select("invoice_data")
+      .eq("id", excludeId)
+      .eq("business_type", businessType)
+      .maybeSingle();
+    if (editedRecordError) {
+      throw new Error(`Could not verify edited invoice number: ${editedRecordError.message}`);
+    }
+    const currentNumber = readInvoiceNumber(editedRecord?.invoice_data);
+    if (currentNumber === normalizedNumber) return false;
+  }
+
   let query = supabaseAdmin
     .from("invoice_history")
-    .select("id")
-    .eq("business_type", businessType)
-    .ilike("invoice_data->>invoiceNumber", escapedPattern)
-    .limit(1);
+    .select("id, invoice_data")
+    .eq("business_type", businessType);
   if (excludeId) query = query.neq("id", excludeId);
 
   const { data, error } = await query;
   if (error) throw new Error(`Could not verify invoice number: ${error.message}`);
-  return !!data?.length;
+  return (data ?? []).some((record) => {
+    return readInvoiceNumber(record.invoice_data) === normalizedNumber;
+  });
 }
 
 export const listInvoiceHistory = createServerFn({ method: "GET" })

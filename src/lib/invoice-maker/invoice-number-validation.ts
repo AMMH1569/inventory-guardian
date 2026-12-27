@@ -17,6 +17,15 @@ export function hasDuplicateInvoiceNumber(
   const candidate = invoiceNumber.trim().toLowerCase();
   if (!candidate) return false;
 
+  const editedRecord = records.find((record) => record.id === excludeId);
+  if (
+    editedRecord &&
+    (editedRecord.invoice.businessType ?? "cargo") === businessType &&
+    editedRecord.invoice.invoiceNumber.trim().toLowerCase() === candidate
+  ) {
+    return false;
+  }
+
   return records.some(
     (record) =>
       record.id !== excludeId &&

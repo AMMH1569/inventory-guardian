@@ -22,6 +22,19 @@ describe("hasDuplicateInvoiceNumber", () => {
     expect(hasDuplicateInvoiceNumber(records, "cargo", "INV-0030")).toBe(false);
   });
 
+  test("allows an unchanged number while editing a legacy duplicate", () => {
+    const duplicateRecords = [
+      ...records,
+      {
+        id: "cargo-2",
+        invoice: { invoiceNumber: "INV-0029", businessType: "cargo" as const },
+      },
+    ];
+
+    expect(hasDuplicateInvoiceNumber(duplicateRecords, "cargo", "INV-0029", "cargo-1")).toBe(false);
+    expect(hasDuplicateInvoiceNumber(duplicateRecords, "cargo", "INV-0029")).toBe(true);
+  });
+
   test("does not treat an empty invoice number as a duplicate", () => {
     expect(hasDuplicateInvoiceNumber(records, "cargo", "   ")).toBe(false);
   });
