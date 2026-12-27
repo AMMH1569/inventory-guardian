@@ -229,6 +229,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   const [busy, setBusy] = useState(false);
   const [recordToDelete, setRecordToDelete] = useState<HistoryRecord | null>(null);
   const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
+  const [editingInvoiceNumber, setEditingInvoiceNumber] = useState<string | null>(null);
   const [viewingHistoryId, setViewingHistoryId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [manualSavePages, setManualSavePages] = useState<File[] | null>(null);
@@ -409,14 +410,19 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     }));
 
   const totals = useMemo(() => computeTotals(invoice), [invoice]);
+  const keepsExistingInvoiceNumber =
+    editingHistoryId !== null &&
+    editingInvoiceNumber !== null &&
+    invoice.invoiceNumber.trim().toLowerCase() === editingInvoiceNumber.trim().toLowerCase();
   const duplicateInvoiceNumber =
-    serverDuplicateInvoiceNumber ||
-    hasDuplicateInvoiceNumber(
-      records,
-      businessType,
-      invoice.invoiceNumber,
-      editingHistoryId ?? viewingHistoryId,
-    );
+    !keepsExistingInvoiceNumber &&
+    (serverDuplicateInvoiceNumber ||
+      hasDuplicateInvoiceNumber(
+        records,
+        businessType,
+        invoice.invoiceNumber,
+        editingHistoryId ?? viewingHistoryId,
+      ));
   const canUseInvoiceNumber = !duplicateInvoiceNumber && !historyLoading && !historyError;
   const invoiceNumberCheckMessage = duplicateInvoiceNumber
     ? `This invoice number is already used by another ${businessType} invoice. Choose a different number.`
@@ -483,6 +489,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     setInvoice(record.invoice);
     setView("editor");
     setEditingHistoryId(null);
+    setEditingInvoiceNumber(null);
     setViewingHistoryId(record.id);
     setServerDuplicateInvoiceNumber(false);
   };
@@ -492,6 +499,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     setInvoice(record.invoice);
     setView("editor");
     setEditingHistoryId(record.id);
+    setEditingInvoiceNumber(record.invoice.invoiceNumber);
     setViewingHistoryId(null);
     setServerDuplicateInvoiceNumber(false);
   };
@@ -541,29 +549,33 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         businessType: invoice.businessType ?? businessType,
         staffCode,
       };
-      try {
-        const numberCheck = await runCheckInvoiceNumber({
-          data: {
-            businessType,
-            invoiceNumber: invoice.invoiceNumber,
-            excludeId: editingHistoryId,
-          },
-        });
-        if (numberCheck.duplicate) {
-          setServerDuplicateInvoiceNumber(true);
+      if (keepsExistingInvoiceNumber) {
+        setServerDuplicateInvoiceNumber(false);
+      } else {
+        try {
+          const numberCheck = await runCheckInvoiceNumber({
+            data: {
+              businessType,
+              invoiceNumber: invoice.invoiceNumber,
+              excludeId: editingHistoryId,
+            },
+          });
+          if (numberCheck.duplicate) {
+            setServerDuplicateInvoiceNumber(true);
+            toast.error(
+              `This invoice number is already used by another ${businessType} invoice. Choose a different number.`,
+            );
+            return;
+          }
+          setServerDuplicateInvoiceNumber(false);
+        } catch (error) {
           toast.error(
-            `This invoice number is already used by another ${businessType} invoice. Choose a different number.`,
+            error instanceof Error
+              ? error.message
+              : "Could not verify this invoice number. Please try again.",
           );
           return;
         }
-        setServerDuplicateInvoiceNumber(false);
-      } catch (error) {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Could not verify this invoice number. Please try again.",
-        );
-        return;
       }
 
       // Lock in a stable reference before the first attempt so retries reuse it.
@@ -637,6 +649,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       if (editingHistoryId) {
         pendingHistoryIdRef.current = null;
         setEditingHistoryId(null);
+        setEditingInvoiceNumber(null);
       }
       setViewingHistoryId(null);
       try {
