@@ -205,8 +205,13 @@ function ProductsPage() {
 
   const remove = useMutation({
     mutationFn: async (product: Product) => {
-      const { error } = await supabase.from("products").delete().eq("id", product.id);
+      const { data, error } = await supabase
+        .from("products")
+        .delete()
+        .eq("id", product.id)
+        .select("id");
       if (error) throw error;
+      if (!data.length) throw new Error("Delete not allowed or item not found");
       await logAudit("PRODUCT_DELETED", "products", product.id, { name: product.name });
     },
     onSuccess: () => {

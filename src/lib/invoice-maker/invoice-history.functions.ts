@@ -248,11 +248,12 @@ export const deleteInvoiceHistoryRecord = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireInvoiceHistoryAccess(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error, count } = await supabaseAdmin
+    const { data: deletedRecords, error } = await supabaseAdmin
       .from("invoice_history")
-      .delete({ count: "exact" })
+      .delete()
       .eq("id", data.id)
-      .eq("business_type", data.businessType);
+      .eq("business_type", data.businessType)
+      .select("id");
     if (error) throw new Error(`Could not delete invoice from shared history: ${error.message}`);
-    if (count !== 1) throw new Error("Invoice history record was not found");
+    if (!deletedRecords.length) throw new Error("Delete not allowed or item not found");
   });

@@ -112,8 +112,9 @@ export function RefManagerPage({
 
   const remove = useMutation({
     mutationFn: async (row: Row) => {
-      const { error } = await supabase.from(table).delete().eq("id", row.id);
+      const { data, error } = await supabase.from(table).delete().eq("id", row.id).select("id");
       if (error) throw error;
+      if (!data.length) throw new Error("Delete not allowed or item not found");
       await logAudit(`${auditPrefix}_DELETED`, table, row.id, { name: row.name });
     },
     onSuccess: () => {
