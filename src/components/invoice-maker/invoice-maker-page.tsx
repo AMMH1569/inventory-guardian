@@ -96,6 +96,7 @@ import { calculateLiquorBottlePrice } from "@/lib/liquor-pricing";
 import { InvoiceSettingsDialog } from "@/components/invoice-maker/invoice-settings-dialog";
 import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
 import { normalizeInvoiceNumber } from "@/lib/invoice-maker/invoice-number";
+import { getInvoiceResetSettings } from "@/lib/invoice-maker/invoice-reset";
 import { getNextInvoiceNumber } from "@/lib/invoice-maker/invoice-settings.functions";
 import {
   InvoicePaper,
@@ -658,7 +659,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         setInvoice(
           createFreshInvoice(
             {
-              ...settings,
+              ...getInvoiceResetSettings(settings, businessType),
               ...(businessType === "cargo"
                 ? { nextCargoInvoiceNumber: nextNumber }
                 : {
@@ -675,7 +676,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       } catch (error) {
         const imageStatus = getImageSaveStatus(imageSaveResult, imageSaveError);
         const nextInvoice = createFreshInvoice(
-          settings,
+          getInvoiceResetSettings(settings, businessType),
           company,
           paymentMethods,
           staffCode,
