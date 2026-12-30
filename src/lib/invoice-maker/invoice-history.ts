@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import type { Database } from "@/integrations/supabase/types";
 import { normalizeHistorySavedAt } from "@/lib/invoice-maker/invoice-history-dates";
+import { normalizeInvoiceNumber } from "@/lib/invoice-maker/invoice-number";
 import {
   deleteInvoiceHistoryRecord,
   importInvoiceHistory,
@@ -122,6 +123,7 @@ function toHistoryRecord(record: StoredHistoryRecord): HistoryRecord {
     createdByCode?: unknown;
     madeBy?: unknown;
   };
+  const invoiceNumber = record.invoice_number;
   const staffCode = [
     rawInvoice.staffCode,
     rawInvoice.staff_code,
@@ -136,6 +138,7 @@ function toHistoryRecord(record: StoredHistoryRecord): HistoryRecord {
     invoice: {
       ...normalizeInvoice({
         ...rawInvoice,
+        invoiceNumber,
         businessType,
         ...(staffCode ? { staffCode } : {}),
         items: (rawInvoice.items ?? []).map((item) => ({
@@ -159,6 +162,7 @@ export function useInvoiceHistory(businessType: InvoiceBusinessType) {
     const onStorage = (event: StorageEvent) => {
       if (event.key === HISTORY_SYNC_KEY) {
         void queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY });
+        void queryClient.invalidateQueries({ queryKey: ["invoice-sequence"] });
       }
     };
     window.addEventListener("storage", onStorage);
@@ -188,6 +192,7 @@ export function useInvoiceHistory(businessType: InvoiceBusinessType) {
 
       if (importedRecords) {
         records = (await runList({ data: { businessType: "all" } })).map(toHistoryRecord);
+        void queryClient.invalidateQueries({ queryKey: ["invoice-sequence"] });
       }
       persistByBusinessType(records);
       return records;
@@ -208,6 +213,7 @@ export function useInvoiceHistory(businessType: InvoiceBusinessType) {
       ]);
       persistByBusinessType(queryClient.getQueryData<HistoryRecord[]>(queryKey) ?? [record]);
       void queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ["invoice-sequence"] });
       notifyOtherTabs();
       return record;
     },
@@ -229,6 +235,7 @@ export function useInvoiceHistory(businessType: InvoiceBusinessType) {
       );
       persistByBusinessType(queryClient.getQueryData<HistoryRecord[]>(queryKey) ?? [updated]);
       void queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ["invoice-sequence"] });
       notifyOtherTabs();
     },
     [businessType, queryClient, queryKey, runSave],
@@ -243,6 +250,7 @@ export function useInvoiceHistory(businessType: InvoiceBusinessType) {
         return remaining;
       });
       void queryClient.invalidateQueries({ queryKey: HISTORY_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ["invoice-sequence"] });
       notifyOtherTabs();
     },
     [businessType, queryClient, queryKey, runDelete],

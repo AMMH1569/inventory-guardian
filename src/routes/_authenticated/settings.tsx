@@ -554,23 +554,8 @@ function SettingsPage() {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Invoice prefix</Label>
-              <Input
-                value={invoice.invoicePrefix}
-                onChange={(e) => setInvoice({ ...invoice, invoicePrefix: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Number digits</Label>
-              <Input
-                type="number"
-                min={1}
-                max={10}
-                value={invoice.invoiceNumberPadding}
-                onChange={(e) =>
-                  setInvoice({ ...invoice, invoiceNumberPadding: Number(e.target.value) })
-                }
-              />
+              <Label>Invoice numbering</Label>
+              <Input value="INV-0001, INV-0002, etc. (reused from history gaps)" disabled />
             </div>
             <div className="space-y-2">
               <Label>Default payment status</Label>

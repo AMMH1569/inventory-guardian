@@ -103,40 +103,8 @@ export function InvoiceSettingsDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Invoice Prefix">
-                <Input
-                  className="h-10"
-                  value={draft.invoicePrefix}
-                  onChange={(e) => set("invoicePrefix", e.target.value)}
-                />
-              </Field>
-              <Field label="Number Digits">
-                <Input
-                  type="number"
-                  min={1}
-                  max={10}
-                  className="h-10"
-                  value={draft.invoiceNumberPadding}
-                  onChange={(e) => set("invoiceNumberPadding", Number(e.target.value))}
-                />
-              </Field>
-              <Field label="Next Cargo Invoice Number">
-                <Input
-                  type="number"
-                  min={1}
-                  className="h-10"
-                  value={draft.nextCargoInvoiceNumber}
-                  onChange={(e) => set("nextCargoInvoiceNumber", Number(e.target.value))}
-                />
-              </Field>
-              <Field label="Next Liquor Invoice Number">
-                <Input
-                  type="number"
-                  min={1}
-                  className="h-10"
-                  value={draft.nextLiquorInvoiceNumber}
-                  onChange={(e) => set("nextLiquorInvoiceNumber", Number(e.target.value))}
-                />
+              <Field label="Invoice Number Format">
+                <Input className="h-10" value="INV-0001, INV-0002, etc." disabled />
               </Field>
               <Field label="Default Payment Status">
                 <Select

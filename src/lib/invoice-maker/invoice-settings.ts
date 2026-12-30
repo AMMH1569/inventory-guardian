@@ -11,6 +11,7 @@ import {
   type Unit,
   UNITS,
 } from "./invoice-pdf";
+import { normalizeInvoiceNumber } from "./invoice-number";
 
 export type InvoiceSettings = {
   // Invoice settings
@@ -266,10 +267,7 @@ export function formatInvoiceNumber(
 ) {
   const nextNumber =
     businessType === "cargo" ? settings.nextCargoInvoiceNumber : settings.nextLiquorInvoiceNumber;
-  return `${settings.invoicePrefix}${String(nextNumber).padStart(
-    Math.max(0, settings.invoiceNumberPadding),
-    "0",
-  )}`;
+  return normalizeInvoiceNumber(String(nextNumber));
 }
 
 export function useInvoiceSettings() {

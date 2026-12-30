@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { claimInitialBootstrap, runInitialBootstrap } from "@/lib/bootstrap-state";
+import { normalizeInvoiceNumber } from "@/lib/invoice-maker/invoice-number";
 
 export const BACKUP_TABLES = [
   "profiles",
@@ -788,9 +789,29 @@ export const restoreBackup = createServerFn({ method: "POST" })
       for (const table of restoreTables) {
         const rows = snapshot.tables[table] ?? [];
         if (rows.length === 0) continue;
+        const rowsToRestore =
+          table === "invoice_history"
+            ? rows.map((row) => {
+                const invoiceData = row["invoice_data"];
+                if (!invoiceData || typeof invoiceData !== "object" || Array.isArray(invoiceData)) {
+                  throw new Error("Backup contains invalid invoice history data");
+                }
+                const rawInvoiceNumber = (invoiceData as Record<string, unknown>)["invoiceNumber"];
+                if (typeof rawInvoiceNumber !== "string") {
+                  throw new Error("Backup contains an invoice without a number");
+                }
+                const invoiceNumber = normalizeInvoiceNumber(rawInvoiceNumber);
+                if (!invoiceNumber) throw new Error("Backup contains an invoice without a number");
+                return {
+                  ...row,
+                  invoice_number: invoiceNumber,
+                  invoice_data: { ...invoiceData, invoiceNumber },
+                };
+              })
+            : rows;
         const { error: upsertError } = await (supabaseAdmin as unknown as LooseDb)
           .from(table)
-          .upsert(rows, { onConflict: "id" });
+          .upsert(rowsToRestore, { onConflict: "id" });
         if (upsertError) throw new Error(`Restore failed on ${table}: ${upsertError.message}`);
         summary[table]!.restored = rows.length;
       }

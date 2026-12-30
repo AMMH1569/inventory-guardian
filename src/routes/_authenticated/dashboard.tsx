@@ -133,6 +133,7 @@ async function loadInvoices(startAt: string) {
   const invoices: Array<{
     id: string;
     business_type: string;
+    invoice_number: string;
     invoice_data: unknown;
     saved_at: string;
   }> = [];
@@ -140,7 +141,7 @@ async function loadInvoices(startAt: string) {
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const { data, error } = await supabase
       .from("invoice_history")
-      .select("id, business_type, invoice_data, saved_at")
+      .select("id, business_type, invoice_number, invoice_data, saved_at")
       .gte("saved_at", startAt)
       .order("saved_at", { ascending: false })
       .order("id")
@@ -192,15 +193,12 @@ function makeMovementTrend(
   return series;
 }
 
-function getInvoiceSummary(value: unknown) {
+function getInvoiceSummary(value: unknown, invoiceNumber: string) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const invoice = value as Record<string, unknown>;
   const status = invoice.paymentStatus === "paid" ? "paid" : "unpaid";
   return {
-    invoiceNumber:
-      typeof invoice.invoiceNumber === "string" && invoice.invoiceNumber
-        ? invoice.invoiceNumber
-        : "Invoice",
+    invoiceNumber: invoiceNumber || "Invoice",
     customer:
       typeof invoice.toName === "string" && invoice.toName ? invoice.toName : "Customer not set",
     status,
@@ -336,7 +334,7 @@ function Dashboard() {
     };
     for (const row of invoices) {
       if (row.business_type !== "cargo" && row.business_type !== "liquor") continue;
-      const summary = getInvoiceSummary(row.invoice_data);
+      const summary = getInvoiceSummary(row.invoice_data, row.invoice_number);
       if (!summary) continue;
       const group = counts[row.business_type];
       group.total += 1;
@@ -357,7 +355,7 @@ function Dashboard() {
         date: movement.created_at,
       })),
       ...invoices.slice(0, 8).map((invoice) => {
-        const summary = getInvoiceSummary(invoice.invoice_data);
+        const summary = getInvoiceSummary(invoice.invoice_data, invoice.invoice_number);
         return {
           id: `invoice-${invoice.id}`,
           kind: invoice.business_type === "liquor" ? "Liquor invoice" : "Cargo invoice",

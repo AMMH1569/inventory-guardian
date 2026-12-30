@@ -1,11 +1,10 @@
 import type { InvoiceBusinessType } from "@/lib/invoice-maker/invoice-pdf";
+import { normalizeInvoiceNumber } from "@/lib/invoice-maker/invoice-number";
 
 type InvoiceNumberHistoryEntry = {
   id: string;
-  invoice: {
-    invoiceNumber: string;
-    businessType?: InvoiceBusinessType;
-  };
+  invoiceNumber: string;
+  businessType: InvoiceBusinessType;
 };
 
 export function hasDuplicateInvoiceNumber(
@@ -14,22 +13,13 @@ export function hasDuplicateInvoiceNumber(
   invoiceNumber: string,
   excludeId?: string | null,
 ): boolean {
-  const candidate = invoiceNumber.trim().toLowerCase();
+  const candidate = normalizeInvoiceNumber(invoiceNumber);
   if (!candidate) return false;
-
-  const editedRecord = records.find((record) => record.id === excludeId);
-  if (
-    editedRecord &&
-    (editedRecord.invoice.businessType ?? "cargo") === businessType &&
-    editedRecord.invoice.invoiceNumber.trim().toLowerCase() === candidate
-  ) {
-    return false;
-  }
 
   return records.some(
     (record) =>
       record.id !== excludeId &&
-      (record.invoice.businessType ?? "cargo") === businessType &&
-      record.invoice.invoiceNumber.trim().toLowerCase() === candidate,
+      record.businessType === businessType &&
+      normalizeInvoiceNumber(record.invoiceNumber) === candidate,
   );
 }

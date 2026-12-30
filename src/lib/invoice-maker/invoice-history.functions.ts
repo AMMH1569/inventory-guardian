@@ -4,6 +4,8 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { normalizeHistorySavedAt } from "@/lib/invoice-maker/invoice-history-dates";
+import { normalizeInvoiceNumber } from "@/lib/invoice-maker/invoice-number";
+import { hasDuplicateInvoiceNumber } from "@/lib/invoice-maker/invoice-number-validation";
 
 const businessTypeSchema = z.enum(["cargo", "liquor"]);
 const businessTypeFilterSchema = z.enum(["cargo", "liquor", "all"]);
@@ -18,12 +20,6 @@ const legacyRecordSchema = z.object({
   savedAt: z.union([z.string(), z.number()]).transform((value) => normalizeHistorySavedAt(value)),
   invoice: invoiceDataSchema,
 });
-
-function readInvoiceNumber(invoiceData: Json | null | undefined) {
-  if (!invoiceData || typeof invoiceData !== "object" || Array.isArray(invoiceData)) return "";
-  const invoiceNumber = invoiceData["invoiceNumber"];
-  return typeof invoiceNumber === "string" ? invoiceNumber.trim().toLowerCase() : "";
-}
 
 async function requireInvoiceHistoryAccess(context: {
   supabase: SupabaseClient<Database>;
@@ -45,34 +41,63 @@ async function hasExistingInvoiceNumber(
   invoiceNumber: string,
   excludeId?: string | null,
 ) {
-  const normalizedNumber = invoiceNumber.trim().toLowerCase();
+  const normalizedNumber = normalizeInvoiceNumber(invoiceNumber);
   if (!normalizedNumber) return false;
-
-  if (excludeId) {
-    const { data: editedRecord, error: editedRecordError } = await supabaseAdmin
-      .from("invoice_history")
-      .select("invoice_data")
-      .eq("id", excludeId)
-      .eq("business_type", businessType)
-      .maybeSingle();
-    if (editedRecordError) {
-      throw new Error(`Could not verify edited invoice number: ${editedRecordError.message}`);
-    }
-    const currentNumber = readInvoiceNumber(editedRecord?.invoice_data);
-    if (currentNumber === normalizedNumber) return false;
-  }
 
   let query = supabaseAdmin
     .from("invoice_history")
-    .select("id, invoice_data")
-    .eq("business_type", businessType);
+    .select("id, business_type, invoice_number")
+    .eq("business_type", businessType)
+    .eq("invoice_number", normalizedNumber);
   if (excludeId) query = query.neq("id", excludeId);
-
   const { data, error } = await query;
   if (error) throw new Error(`Could not verify invoice number: ${error.message}`);
-  return (data ?? []).some((record) => {
-    return readInvoiceNumber(record.invoice_data) === normalizedNumber;
-  });
+  return hasDuplicateInvoiceNumber(
+    (data ?? []).map((record) => ({
+      id: record.id,
+      businessType: record.business_type as z.infer<typeof businessTypeSchema>,
+      invoiceNumber: record.invoice_number,
+    })),
+    businessType,
+    normalizedNumber,
+    excludeId,
+  );
+}
+
+async function saveInvoiceHistory(
+  supabaseAdmin: SupabaseClient<Database>,
+  businessType: z.infer<typeof businessTypeSchema>,
+  id: string,
+  invoice: Record<string, unknown>,
+) {
+  const rawInvoiceNumber = invoice["invoiceNumber"];
+  if (typeof rawInvoiceNumber !== "string") throw new Error("Invoice number is invalid");
+  const invoiceNumber = normalizeInvoiceNumber(rawInvoiceNumber);
+  if (!invoiceNumber) throw new Error("Invoice number is required");
+  if (await hasExistingInvoiceNumber(supabaseAdmin, businessType, invoiceNumber, id)) {
+    throw new Error("DUPLICATE_INVOICE_NUMBER: This invoice number is already in use.");
+  }
+
+  const normalizedInvoice = { ...invoice, businessType, invoiceNumber };
+  const { data: record, error } = await supabaseAdmin
+    .from("invoice_history")
+    .upsert(
+      {
+        id,
+        business_type: businessType,
+        invoice_number: invoiceNumber,
+        invoice_data: JSON.parse(JSON.stringify(normalizedInvoice)) as NonNullable<Json>,
+        saved_at: new Date().toISOString(),
+      },
+      { onConflict: "id" },
+    )
+    .select("id, business_type, invoice_number, invoice_data, saved_at")
+    .single();
+  if (error?.code === "23505") {
+    throw new Error("DUPLICATE_INVOICE_NUMBER: This invoice number is already in use.");
+  }
+  if (error) throw new Error(`Could not save invoice to shared history: ${error.message}`);
+  return record;
 }
 
 export const listInvoiceHistory = createServerFn({ method: "GET" })
@@ -85,7 +110,7 @@ export const listInvoiceHistory = createServerFn({ method: "GET" })
     for (let offset = 0; ; offset += 1000) {
       let query = supabaseAdmin
         .from("invoice_history")
-        .select("id, business_type, invoice_data, saved_at")
+        .select("id, business_type, invoice_number, invoice_data, saved_at")
         .order("saved_at", { ascending: false })
         .order("id", { ascending: false });
       if (data.businessType !== "all") {
@@ -122,12 +147,20 @@ export const importInvoiceHistory = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.from("invoice_history").upsert(
-      data.records.map((record) => ({
-        id: record.id,
-        business_type: data.businessType,
-        invoice_data: JSON.parse(JSON.stringify(record.invoice)) as NonNullable<Json>,
-        saved_at: record.savedAt,
-      })),
+      data.records.map((record) => {
+        const rawInvoiceNumber = record.invoice["invoiceNumber"];
+        if (typeof rawInvoiceNumber !== "string") throw new Error("Invoice number is required");
+        const invoiceNumber = normalizeInvoiceNumber(rawInvoiceNumber);
+        if (!invoiceNumber) throw new Error("Invoice number is required");
+        const invoice = { ...record.invoice, invoiceNumber };
+        return {
+          id: record.id,
+          business_type: data.businessType,
+          invoice_number: invoiceNumber,
+          invoice_data: JSON.parse(JSON.stringify(invoice)) as NonNullable<Json>,
+          saved_at: record.savedAt,
+        };
+      }),
       { onConflict: "id", ignoreDuplicates: true },
     );
     if (error) throw new Error(`Could not migrate local invoice history: ${error.message}`);
@@ -147,10 +180,9 @@ export const checkInvoiceNumber = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     await requireInvoiceHistoryAccess(context);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     return {
       duplicate: await hasExistingInvoiceNumber(
-        supabaseAdmin,
+        context.supabase,
         data.businessType,
         data.invoiceNumber,
         data.excludeId,
@@ -178,28 +210,7 @@ export const saveInvoiceHistoryRecord = createServerFn({ method: "POST" })
       throw new Error("Invoice business type does not match its history");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const invoiceNumber = data.invoice["invoiceNumber"];
-    if (typeof invoiceNumber !== "string") throw new Error("Invoice number is invalid");
-    if (await hasExistingInvoiceNumber(supabaseAdmin, data.businessType, invoiceNumber, data.id)) {
-      throw new Error("DUPLICATE_INVOICE_NUMBER: This invoice number is already in use.");
-    }
-    const { data: record, error } = await supabaseAdmin
-      .from("invoice_history")
-      .upsert(
-        {
-          id: data.id,
-          business_type: data.businessType,
-          invoice_data: JSON.parse(
-            JSON.stringify({ ...data.invoice, businessType: data.businessType }),
-          ) as NonNullable<Json>,
-          saved_at: new Date().toISOString(),
-        },
-        { onConflict: "id" },
-      )
-      .select("id, business_type, invoice_data, saved_at")
-      .single();
-    if (error) throw new Error(`Could not save invoice to shared history: ${error.message}`);
-    return record;
+    return saveInvoiceHistory(supabaseAdmin, data.businessType, data.id, data.invoice);
   });
 
 export const saveInvoiceHistoryWithNumber = createServerFn({ method: "POST" })
@@ -223,16 +234,7 @@ export const saveInvoiceHistoryWithNumber = createServerFn({ method: "POST" })
     }
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: record, error } = await supabaseAdmin.rpc("save_invoice_history_with_number", {
-      _business_type: data.businessType,
-      _id: data.id,
-      _invoice: JSON.parse(
-        JSON.stringify({ ...data.invoice, businessType: data.businessType }),
-      ) as NonNullable<Json>,
-    });
-    if (error) throw new Error(`Could not save invoice to shared history: ${error.message}`);
-    if (!record) throw new Error("Could not save invoice to shared history");
-    return record;
+    return saveInvoiceHistory(supabaseAdmin, data.businessType, data.id, data.invoice);
   });
 
 export const deleteInvoiceHistoryRecord = createServerFn({ method: "POST" })
@@ -255,5 +257,5 @@ export const deleteInvoiceHistoryRecord = createServerFn({ method: "POST" })
       .eq("business_type", data.businessType)
       .select("id");
     if (error) throw new Error(`Could not delete invoice from shared history: ${error.message}`);
-    if (!deletedRecords.length) throw new Error("Delete not allowed or item not found");
+    if (!deletedRecords?.length) throw new Error("Delete not allowed or item not found");
   });

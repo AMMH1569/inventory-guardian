@@ -229,6 +229,7 @@ export type Database = {
           business_type: string
           id: string
           invoice_data: NonNullable<Json>
+          invoice_number: string
           saved_at: string
         }
         ComputedFields: never
@@ -236,12 +237,14 @@ export type Database = {
           business_type: string
           id?: string
           invoice_data: NonNullable<Json>
+          invoice_number: string
           saved_at?: string
         }
         Update: {
           business_type?: string
           id?: string
           invoice_data?: NonNullable<Json>
+          invoice_number?: string
           saved_at?: string
         }
         Relationships: []
@@ -763,6 +766,10 @@ export type Database = {
         Args: { _business_type: string }
         Returns: number
       }
+      next_free_invoice_number: {
+        Args: { p_business_type: string }
+        Returns: number
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -879,6 +886,7 @@ export type Database = {
           business_type: string
           id: string
           invoice_data: NonNullable<Json>
+          invoice_number: string
           saved_at: string
         }
         SetofOptions: {

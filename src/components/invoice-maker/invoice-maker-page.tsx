@@ -95,7 +95,7 @@ import {
 import { calculateLiquorBottlePrice } from "@/lib/liquor-pricing";
 import { InvoiceSettingsDialog } from "@/components/invoice-maker/invoice-settings-dialog";
 import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
-import { hasDuplicateInvoiceNumber } from "@/lib/invoice-maker/invoice-number-validation";
+import { normalizeInvoiceNumber } from "@/lib/invoice-maker/invoice-number";
 import { getNextInvoiceNumber } from "@/lib/invoice-maker/invoice-settings.functions";
 import {
   InvoicePaper,
@@ -168,6 +168,22 @@ function createFreshInvoice(
   };
 }
 
+function formatNextInvoiceNumber(
+  settings: InvoiceSettings,
+  businessType: InvoiceBusinessType,
+  nextNumber: number,
+) {
+  const nextSettings =
+    businessType === "cargo"
+      ? { ...settings, nextCargoInvoiceNumber: nextNumber }
+      : {
+          ...settings,
+          nextInvoiceNumber: nextNumber,
+          nextLiquorInvoiceNumber: nextNumber,
+        };
+  return formatInvoiceNumber(nextSettings, businessType);
+}
+
 function updateInvoiceCurrency(invoice: Invoice, currency: Currency): Invoice {
   return {
     ...invoice,
@@ -229,7 +245,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   const [busy, setBusy] = useState(false);
   const [recordToDelete, setRecordToDelete] = useState<HistoryRecord | null>(null);
   const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
-  const [editingInvoiceNumber, setEditingInvoiceNumber] = useState<string | null>(null);
   const [viewingHistoryId, setViewingHistoryId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [manualSavePages, setManualSavePages] = useState<File[] | null>(null);
@@ -262,7 +277,27 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   });
   const [invoiceReady, setInvoiceReady] = useState(false);
   const [invoiceReadyError, setInvoiceReadyError] = useState<string | null>(null);
-  const [serverDuplicateInvoiceNumber, setServerDuplicateInvoiceNumber] = useState(false);
+  const normalizedInvoiceNumber = normalizeInvoiceNumber(invoice.invoiceNumber);
+  const invoiceNumberRecordId = editingHistoryId ?? viewingHistoryId;
+  const invoiceNumberQuery = useQuery({
+    queryKey: [
+      "invoice-number-availability",
+      businessType,
+      normalizedInvoiceNumber,
+      invoiceNumberRecordId,
+    ],
+    queryFn: () =>
+      runCheckInvoiceNumber({
+        data: {
+          businessType,
+          invoiceNumber: normalizedInvoiceNumber,
+          excludeId: invoiceNumberRecordId,
+        },
+      }),
+    enabled: normalizedInvoiceNumber.length > 0,
+    staleTime: 0,
+    gcTime: 0,
+  });
   const selectedPaymentMethod =
     paymentMethods.find(
       (method) => method.active && formatPaymentMethod(method) === invoice.paymentDetails,
@@ -302,16 +337,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       return {
         ...updateInvoiceCurrency(p, settings.defaultCurrency),
         businessType: p.businessType ?? businessType,
-        invoiceNumber: formatInvoiceNumber(
-          businessType === "cargo"
-            ? { ...settings, nextCargoInvoiceNumber: sequenceQuery.data }
-            : {
-                ...settings,
-                nextInvoiceNumber: sequenceQuery.data,
-                nextLiquorInvoiceNumber: sequenceQuery.data,
-              },
-          businessType,
-        ),
+        invoiceNumber: formatNextInvoiceNumber(settings, businessType, sequenceQuery.data),
         currency: settings.defaultCurrency,
         orderFeeCurrency:
           p.orderFeeCurrency === p.currency || !p.orderFeeCurrency
@@ -379,7 +405,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   }, [staffCodeQuery.error]);
 
   const set = <K extends keyof Invoice>(key: K, value: Invoice[K]) => {
-    if (key === "invoiceNumber") setServerDuplicateInvoiceNumber(false);
     setInvoice((p) => ({ ...p, [key]: value }));
   };
 
@@ -410,25 +435,19 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     }));
 
   const totals = useMemo(() => computeTotals(invoice), [invoice]);
-  const keepsExistingInvoiceNumber =
-    editingHistoryId !== null &&
-    editingInvoiceNumber !== null &&
-    invoice.invoiceNumber.trim().toLowerCase() === editingInvoiceNumber.trim().toLowerCase();
-  const duplicateInvoiceNumber =
-    !keepsExistingInvoiceNumber &&
-    (serverDuplicateInvoiceNumber ||
-      hasDuplicateInvoiceNumber(
-        records,
-        businessType,
-        invoice.invoiceNumber,
-        editingHistoryId ?? viewingHistoryId,
-      ));
-  const canUseInvoiceNumber = !duplicateInvoiceNumber && !historyLoading && !historyError;
+  const duplicateInvoiceNumber = invoiceNumberQuery.data?.duplicate ?? false;
+  const canUseInvoiceNumber =
+    !!normalizedInvoiceNumber &&
+    invoiceNumberQuery.isSuccess &&
+    !invoiceNumberQuery.isFetching &&
+    !duplicateInvoiceNumber;
   const invoiceNumberCheckMessage = duplicateInvoiceNumber
     ? `This invoice number is already used by another ${businessType} invoice. Choose a different number.`
-    : historyError
+    : invoiceNumberQuery.isError
       ? "Could not verify this invoice number. Refresh the page before saving or exporting."
-      : null;
+      : !normalizedInvoiceNumber
+        ? "Enter an invoice number."
+        : "Checking invoice number. Please wait.";
 
   const downloadPdf = async () => {
     if (!invoiceReady) {
@@ -489,9 +508,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     setInvoice(record.invoice);
     setView("editor");
     setEditingHistoryId(null);
-    setEditingInvoiceNumber(null);
     setViewingHistoryId(record.id);
-    setServerDuplicateInvoiceNumber(false);
   };
 
   const editFromHistory = (record: HistoryRecord) => {
@@ -499,9 +516,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     setInvoice(record.invoice);
     setView("editor");
     setEditingHistoryId(record.id);
-    setEditingInvoiceNumber(record.invoice.invoiceNumber);
     setViewingHistoryId(null);
-    setServerDuplicateInvoiceNumber(false);
   };
 
   const onSaveSettings = async (next: InvoiceSettings) => {
@@ -515,10 +530,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     }
   };
 
-  /**
-   * Saving also settles inventory. New invoice numbers are allocated in the
-   * same database transaction that stores the history record.
-   */
+  /** Saving settles inventory and stores the normalized invoice number in shared history. */
   const handleSave = async () => {
     if (saving || busy) return;
     if (!canUseInvoiceNumber) {
@@ -546,36 +558,31 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       }
       const invoiceWithStaffCode = {
         ...invoice,
+        invoiceNumber: normalizedInvoiceNumber,
         businessType: invoice.businessType ?? businessType,
         staffCode,
       };
-      if (keepsExistingInvoiceNumber) {
-        setServerDuplicateInvoiceNumber(false);
-      } else {
-        try {
-          const numberCheck = await runCheckInvoiceNumber({
-            data: {
-              businessType,
-              invoiceNumber: invoice.invoiceNumber,
-              excludeId: editingHistoryId,
-            },
-          });
-          if (numberCheck.duplicate) {
-            setServerDuplicateInvoiceNumber(true);
-            toast.error(
-              `This invoice number is already used by another ${businessType} invoice. Choose a different number.`,
-            );
-            return;
-          }
-          setServerDuplicateInvoiceNumber(false);
-        } catch (error) {
+      try {
+        const numberCheck = await runCheckInvoiceNumber({
+          data: {
+            businessType,
+            invoiceNumber: normalizedInvoiceNumber,
+            excludeId: editingHistoryId,
+          },
+        });
+        if (numberCheck.duplicate) {
           toast.error(
-            error instanceof Error
-              ? error.message
-              : "Could not verify this invoice number. Please try again.",
+            `This invoice number is already used by another ${businessType} invoice. Choose a different number.`,
           );
           return;
         }
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Could not verify this invoice number. Please try again.",
+        );
+        return;
       }
 
       // Lock in a stable reference before the first attempt so retries reuse it.
@@ -593,9 +600,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
             try {
               await updateHistoryRecord(editingHistoryId, res.invoice);
             } catch (error) {
-              if (error instanceof Error && error.message.includes("DUPLICATE_INVOICE_NUMBER")) {
-                setServerDuplicateInvoiceNumber(true);
-              }
               toast.error(
                 error instanceof Error ? error.message : "Could not update shared invoice history",
               );
@@ -620,9 +624,6 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
           setInvoice(finalInvoice);
         }
       } catch (error) {
-        if (error instanceof Error && error.message.includes("DUPLICATE_INVOICE_NUMBER")) {
-          setServerDuplicateInvoiceNumber(true);
-        }
         toast.error(
           `Inventory was updated, but the invoice could not be saved to shared history: ${
             error instanceof Error ? error.message : "Unknown error"
@@ -649,22 +650,27 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       if (editingHistoryId) {
         pendingHistoryIdRef.current = null;
         setEditingHistoryId(null);
-        setEditingInvoiceNumber(null);
       }
       setViewingHistoryId(null);
       try {
         const nextNumber = await runGetNextInvoiceNumber({ data: { businessType } });
         qc.setQueryData(sequenceQueryKey, nextNumber);
-        const nextSettings: InvoiceSettings =
-          businessType === "cargo"
-            ? { ...settings, nextCargoInvoiceNumber: nextNumber }
-            : {
-                ...settings,
-                nextInvoiceNumber: nextNumber,
-                nextLiquorInvoiceNumber: nextNumber,
-              };
         setInvoice(
-          createFreshInvoice(nextSettings, company, paymentMethods, staffCode, businessType),
+          createFreshInvoice(
+            {
+              ...settings,
+              ...(businessType === "cargo"
+                ? { nextCargoInvoiceNumber: nextNumber }
+                : {
+                    nextInvoiceNumber: nextNumber,
+                    nextLiquorInvoiceNumber: nextNumber,
+                  }),
+            },
+            company,
+            paymentMethods,
+            staffCode,
+            businessType,
+          ),
         );
       } catch (error) {
         const imageStatus = getImageSaveStatus(imageSaveResult, imageSaveError);
@@ -784,21 +790,19 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                   onChange={(e) => set("invoiceNumber", e.target.value)}
                   disabled={!invoiceReady || saving}
                   placeholder={invoiceReady ? undefined : "Loading invoice number…"}
-                  aria-invalid={duplicateInvoiceNumber || !!historyError}
+                  aria-invalid={duplicateInvoiceNumber || invoiceNumberQuery.isError}
                   aria-describedby={
-                    duplicateInvoiceNumber || historyError ? "invoice-number-error" : undefined
+                    duplicateInvoiceNumber || invoiceNumberQuery.isError
+                      ? "invoice-number-error"
+                      : undefined
                   }
-                  className={`h-10 ${duplicateInvoiceNumber || historyError ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                  className={`h-10 ${duplicateInvoiceNumber || invoiceNumberQuery.isError ? "border-destructive focus-visible:ring-destructive" : ""}`}
                 />
-                {duplicateInvoiceNumber ? (
+                {duplicateInvoiceNumber || invoiceNumberQuery.isError ? (
                   <p id="invoice-number-error" role="alert" className="text-xs text-destructive">
                     {invoiceNumberCheckMessage}
                   </p>
-                ) : historyError ? (
-                  <p id="invoice-number-error" role="alert" className="text-xs text-destructive">
-                    {invoiceNumberCheckMessage}
-                  </p>
-                ) : historyLoading ? (
+                ) : normalizedInvoiceNumber && invoiceNumberQuery.isFetching ? (
                   <p role="status" className="text-xs text-muted-foreground">
                     Checking invoice number…
                   </p>
@@ -1523,6 +1527,10 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 const record = recordToDelete;
                 if (!record) return;
                 setSaving(true);
+                const previousSuggestedNumber =
+                  sequenceQuery.data === undefined
+                    ? null
+                    : formatNextInvoiceNumber(settings, businessType, sequenceQuery.data);
                 try {
                   const res = await reverseInvoiceInventory(record.invoice);
                   if (!res.ok) {
@@ -1532,6 +1540,29 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                   await removeFromHistory(record.id, record.invoice.businessType ?? businessType);
                   toast.success("The invoice has been deleted.");
                   setRecordToDelete(null);
+                  try {
+                    const nextNumber = await runGetNextInvoiceNumber({ data: { businessType } });
+                    qc.setQueryData(sequenceQueryKey, nextNumber);
+                    if (previousSuggestedNumber) {
+                      const nextSuggestedNumber = formatNextInvoiceNumber(
+                        settings,
+                        businessType,
+                        nextNumber,
+                      );
+                      setInvoice((current) =>
+                        normalizeInvoiceNumber(current.invoiceNumber) ===
+                        normalizeInvoiceNumber(previousSuggestedNumber)
+                          ? { ...current, invoiceNumber: nextSuggestedNumber }
+                          : current,
+                      );
+                    }
+                  } catch (error) {
+                    toast.error(
+                      `Invoice deleted, but the next number could not be refreshed: ${
+                        error instanceof Error ? error.message : "Unknown error"
+                      }`,
+                    );
+                  }
                 } catch (error) {
                   toast.error(
                     error instanceof Error ? error.message : "Could not delete invoice history",

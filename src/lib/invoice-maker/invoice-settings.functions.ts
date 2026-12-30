@@ -22,26 +22,9 @@ export const getNextInvoiceNumber = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     await requireInvoiceRole(context);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: invoiceNumber, error } = await supabaseAdmin.rpc("get_next_invoice_number", {
-      _business_type: data.businessType,
+    const { data: invoiceNumber, error } = await context.supabase.rpc("next_free_invoice_number", {
+      p_business_type: data.businessType,
     });
     if (error) throw new Error(`Could not load invoice number: ${error.message}`);
-    return invoiceNumber;
-  });
-
-export const reserveInvoiceNumber = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((input: unknown) =>
-    z.object({ businessType: z.enum(["cargo", "liquor"]) }).parse(input),
-  )
-  .handler(async ({ data, context }) => {
-    await requireInvoiceRole(context);
-
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: invoiceNumber, error } = await supabaseAdmin.rpc("reserve_invoice_number", {
-      _business_type: data.businessType,
-    });
-    if (error) throw new Error(`Could not reserve invoice number: ${error.message}`);
     return invoiceNumber;
   });
