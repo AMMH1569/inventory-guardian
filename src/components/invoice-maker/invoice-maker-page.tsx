@@ -97,6 +97,7 @@ import { InvoiceSettingsDialog } from "@/components/invoice-maker/invoice-settin
 import { useInvoiceHistory, type HistoryRecord } from "@/lib/invoice-maker/invoice-history";
 import { normalizeInvoiceNumber } from "@/lib/invoice-maker/invoice-number";
 import {
+  findNextFreeInvoiceNumber,
   getInvoiceNumberSuggestionUpdate,
   isDuplicateInvoiceNumberError,
   type InvoiceNumberSource,
@@ -225,10 +226,23 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
   const runAddPaymentMethod = useServerFn(addInvoicePaymentMethod);
   const runCheckInvoiceNumber = useServerFn(checkInvoiceNumber);
   const runGetNextInvoiceNumber = useServerFn(getNextInvoiceNumber);
-  const sequenceQueryKey = ["invoice-sequence", businessType] as const;
+  const sequenceQueryKey = ["invoice-sequence", "validated", businessType] as const;
+  const getNextAvailableInvoiceNumber = useCallback(async () => {
+    const candidate = await runGetNextInvoiceNumber({ data: { businessType } });
+    return findNextFreeInvoiceNumber(candidate, async (number) => {
+      const { duplicate } = await runCheckInvoiceNumber({
+        data: {
+          businessType,
+          invoiceNumber: formatNextInvoiceNumber(settings, businessType, number),
+          excludeId: null,
+        },
+      });
+      return duplicate;
+    });
+  }, [businessType, runCheckInvoiceNumber, runGetNextInvoiceNumber, settings]);
   const sequenceQuery = useQuery({
     queryKey: sequenceQueryKey,
-    queryFn: () => runGetNextInvoiceNumber({ data: { businessType } }),
+    queryFn: getNextAvailableInvoiceNumber,
     refetchInterval: 10_000,
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -322,10 +336,15 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     gcTime: 0,
   });
   const fetchNextInvoiceSuggestion = useCallback(async () => {
-    const nextNumber = await runGetNextInvoiceNumber({ data: { businessType } });
-    qc.setQueryData(["invoice-sequence", businessType], nextNumber);
-    return formatNextInvoiceNumber(settings, businessType, nextNumber);
-  }, [businessType, qc, runGetNextInvoiceNumber, settings]);
+    const result = await getNextAvailableInvoiceNumber();
+    const currentSuffix = Number(
+      /(\d+)$/.exec(normalizeInvoiceNumber(invoiceRef.current.invoiceNumber))?.[1],
+    );
+    return {
+      invoiceNumber: formatNextInvoiceNumber(settings, businessType, result.number),
+      wasCurrentTaken: result.skippedNumbers.includes(currentSuffix),
+    };
+  }, [businessType, getNextAvailableInvoiceNumber, settings]);
   const applyInvoiceSuggestion = useCallback((nextNumber: string, wasDuplicate = false) => {
     const currentNumber = invoiceRef.current.invoiceNumber;
     const update = getInvoiceNumberSuggestionUpdate(
@@ -350,14 +369,17 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
     async (wasDuplicate = false) => {
       if (invoiceNumberSourceRef.current !== "suggested") return false;
       const requestId = ++invoiceNumberRefreshRef.current;
-      const nextNumber = await fetchNextInvoiceSuggestion();
+      const suggestion = await fetchNextInvoiceSuggestion();
       if (
         requestId !== invoiceNumberRefreshRef.current ||
         invoiceNumberSourceRef.current !== "suggested"
       ) {
         return false;
       }
-      return applyInvoiceSuggestion(nextNumber, wasDuplicate);
+      return applyInvoiceSuggestion(
+        suggestion.invoiceNumber,
+        wasDuplicate || suggestion.wasCurrentTaken,
+      );
     },
     [applyInvoiceSuggestion, fetchNextInvoiceSuggestion],
   );
@@ -403,7 +425,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       return {
         ...updateInvoiceCurrency(p, settings.defaultCurrency),
         businessType: p.businessType ?? businessType,
-        invoiceNumber: formatNextInvoiceNumber(settings, businessType, sequenceQuery.data),
+        invoiceNumber: formatNextInvoiceNumber(settings, businessType, sequenceQuery.data.number),
         currency: settings.defaultCurrency,
         orderFeeCurrency:
           p.orderFeeCurrency === p.currency || !p.orderFeeCurrency
@@ -452,7 +474,13 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       invoiceNumberSourceRef.current !== "suggested"
     )
       return;
-    applyInvoiceSuggestion(formatNextInvoiceNumber(settings, businessType, sequenceQuery.data));
+    const currentSuffix = Number(
+      /(\d+)$/.exec(normalizeInvoiceNumber(invoiceRef.current.invoiceNumber))?.[1],
+    );
+    applyInvoiceSuggestion(
+      formatNextInvoiceNumber(settings, businessType, sequenceQuery.data.number),
+      sequenceQuery.data.skippedNumbers.includes(currentSuffix),
+    );
   }, [
     applyInvoiceSuggestion,
     businessType,
@@ -550,13 +578,13 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
 
     let cancelled = false;
     void fetchNextInvoiceSuggestion()
-      .then((nextNumber) => {
+      .then((suggestion) => {
         if (
           !cancelled &&
           normalizeInvoiceNumber(invoiceRef.current.invoiceNumber) === currentNumber
         ) {
           setInvoiceNumberUpdateNote(
-            `${currentNumber} is already used. The next suggested number is ${nextNumber}; enter it manually, then save again.`,
+            `${currentNumber} is already used. The next suggested number is ${suggestion.invoiceNumber}; enter it manually, then save again.`,
           );
         }
       })
@@ -779,7 +807,8 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
         });
         if (numberCheck.duplicate) {
           const currentWasSuggested = invoiceNumberSourceRef.current === "suggested";
-          const nextNumber = await fetchNextInvoiceSuggestion();
+          const suggestion = await fetchNextInvoiceSuggestion();
+          const nextNumber = suggestion.invoiceNumber;
           const changed = currentWasSuggested ? applyInvoiceSuggestion(nextNumber, true) : false;
           if (changed) {
             toast.info(
@@ -850,7 +879,8 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       } catch (error) {
         if (isDuplicateInvoiceNumberError(error)) {
           try {
-            const nextNumber = await fetchNextInvoiceSuggestion();
+            const suggestion = await fetchNextInvoiceSuggestion();
+            const nextNumber = suggestion.invoiceNumber;
             const currentWasSuggested =
               invoiceNumberSourceRef.current === "suggested" &&
               !editingHistoryId &&
@@ -909,8 +939,9 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       invoiceNumberRefreshRef.current += 1;
       setInvoiceNumberUpdateNote(null);
       try {
-        const nextNumber = await runGetNextInvoiceNumber({ data: { businessType } });
-        qc.setQueryData(sequenceQueryKey, nextNumber);
+        const nextNumberResult = await getNextAvailableInvoiceNumber();
+        qc.setQueryData(sequenceQueryKey, nextNumberResult);
+        const nextNumber = nextNumberResult.number;
         const freshInvoice = createFreshInvoice(
           {
             ...getInvoiceResetSettings(settings, businessType),
@@ -1796,7 +1827,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                 const previousSuggestedNumber =
                   sequenceQuery.data === undefined
                     ? null
-                    : formatNextInvoiceNumber(settings, businessType, sequenceQuery.data);
+                    : formatNextInvoiceNumber(settings, businessType, sequenceQuery.data.number);
                 try {
                   const res = await reverseInvoiceInventory(record.invoice);
                   if (!res.ok) {
@@ -1807,8 +1838,9 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
                   toast.success("The invoice has been deleted.");
                   setRecordToDelete(null);
                   try {
-                    const nextNumber = await runGetNextInvoiceNumber({ data: { businessType } });
-                    qc.setQueryData(sequenceQueryKey, nextNumber);
+                    const nextNumberResult = await getNextAvailableInvoiceNumber();
+                    qc.setQueryData(sequenceQueryKey, nextNumberResult);
+                    const nextNumber = nextNumberResult.number;
                     if (previousSuggestedNumber) {
                       const nextSuggestedNumber = formatNextInvoiceNumber(
                         settings,

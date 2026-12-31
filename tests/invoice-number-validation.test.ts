@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  findNextFreeInvoiceNumber,
   getInvoiceNumberSuggestionUpdate,
   hasDuplicateInvoiceNumber,
   isDuplicateInvoiceNumberError,
@@ -83,6 +84,20 @@ describe("hasDuplicateInvoiceNumber", () => {
 });
 
 describe("invoice number suggestion refresh", () => {
+  test("skips used candidates returned by a stale server suggestion", async () => {
+    const usedNumbers = new Set([55, 56, 57]);
+    await expect(
+      findNextFreeInvoiceNumber(56, async (number) => usedNumbers.has(number)),
+    ).resolves.toEqual({ number: 58, skippedNumbers: [56, 57] });
+  });
+
+  test("keeps a deleted middle number available for reuse", async () => {
+    const usedNumbers = new Set([55, 57]);
+    await expect(
+      findNextFreeInvoiceNumber(56, async (number) => usedNumbers.has(number)),
+    ).resolves.toEqual({ number: 56, skippedNumbers: [] });
+  });
+
   test("switches a stale generated number after another invoice takes it", () => {
     expect(getInvoiceNumberSuggestionUpdate("INV-0056", "INV-0057", "suggested", true)).toEqual({
       invoiceNumber: "INV-0057",

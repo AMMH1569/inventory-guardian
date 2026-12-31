@@ -26,6 +26,30 @@ export function hasDuplicateInvoiceNumber(
 
 export type InvoiceNumberSource = "suggested" | "manual" | "existing";
 
+export type FreeInvoiceNumberResult = {
+  number: number;
+  skippedNumbers: number[];
+};
+
+export async function findNextFreeInvoiceNumber(
+  candidate: number,
+  isUsed: (number: number) => Promise<boolean>,
+): Promise<FreeInvoiceNumberResult> {
+  if (!Number.isSafeInteger(candidate) || candidate < 1) {
+    throw new Error("The invoice number source returned an invalid candidate.");
+  }
+
+  const skippedNumbers: number[] = [];
+  while (candidate <= 2_147_483_647 && (await isUsed(candidate))) {
+    skippedNumbers.push(candidate);
+    candidate += 1;
+  }
+  if (candidate > 2_147_483_647) {
+    throw new Error("No available invoice number remains in the supported integer range.");
+  }
+  return { number: candidate, skippedNumbers };
+}
+
 export function getInvoiceNumberSuggestionUpdate(
   currentNumber: string,
   nextNumber: string,
