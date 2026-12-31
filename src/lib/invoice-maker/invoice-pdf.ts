@@ -44,6 +44,8 @@ export type LineItem = {
   rate: number;
   /** Authoritative inventory product id (new inventory-linked lines only). */
   inventoryProductId?: string;
+  /** True when the description was intentionally changed after selecting a product. */
+  descriptionEdited?: boolean;
   /** Display-only inventory reference data. */
   sku?: string;
   productName?: string;

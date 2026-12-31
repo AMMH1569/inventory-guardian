@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { hasDuplicateInvoiceNumber } from "../src/lib/invoice-maker/invoice-number-validation";
+import {
+  getInvoiceNumberSuggestionUpdate,
+  hasDuplicateInvoiceNumber,
+  isDuplicateInvoiceNumberError,
+} from "../src/lib/invoice-maker/invoice-number-validation";
 import {
   findSmallestUnusedInvoiceNumber,
   normalizeInvoiceNumber,
@@ -75,5 +79,31 @@ describe("hasDuplicateInvoiceNumber", () => {
 
   test("does not treat an empty invoice number as a duplicate", () => {
     expect(hasDuplicateInvoiceNumber(records, "cargo", "   ")).toBe(false);
+  });
+});
+
+describe("invoice number suggestion refresh", () => {
+  test("switches a stale generated number after another invoice takes it", () => {
+    expect(getInvoiceNumberSuggestionUpdate("INV-0056", "INV-0057", "suggested", true)).toEqual({
+      invoiceNumber: "INV-0057",
+      message: "INV-0056 was just taken, switched to INV-0057.",
+    });
+  });
+
+  test("does not overwrite a number typed by the user or loaded from history", () => {
+    expect(getInvoiceNumberSuggestionUpdate("INV-0056", "INV-0057", "manual", true)).toBeNull();
+    expect(getInvoiceNumberSuggestionUpdate("INV-0056", "INV-0057", "existing", true)).toBeNull();
+  });
+
+  test("recognizes the server duplicate marker and unique-index conflict", () => {
+    expect(
+      isDuplicateInvoiceNumberError(
+        new Error("DUPLICATE_INVOICE_NUMBER: This invoice number is already in use."),
+      ),
+    ).toBe(true);
+    expect(isDuplicateInvoiceNumberError({ code: "23505", message: "unique violation" })).toBe(
+      true,
+    );
+    expect(isDuplicateInvoiceNumberError(new Error("network unavailable"))).toBe(false);
   });
 });

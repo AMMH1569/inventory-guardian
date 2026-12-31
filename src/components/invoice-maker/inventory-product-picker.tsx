@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { listInventoryProducts } from "@/lib/invoice-maker/inventory.functions";
+import { findInventoryProductById } from "@/lib/invoice-maker/invoice-product-lines";
 import type { Unit } from "@/lib/invoice-maker/units";
 
 export type InventoryProduct = {
@@ -181,9 +182,12 @@ export function InventoryProductPicker({
                   {products.map((p) => (
                     <CommandItem
                       key={p.id}
-                      value={`${p.name} ${p.sku}`}
-                      onSelect={() => {
-                        onSelect(p);
+                      value={p.id}
+                      keywords={[p.name, p.sku, p.category_name ?? ""]}
+                      onSelect={(productId) => {
+                        const selected = findInventoryProductById(productId, products);
+                        if (!selected) return;
+                        onSelect(selected);
                         setOpen(false);
                       }}
                     >

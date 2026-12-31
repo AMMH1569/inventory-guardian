@@ -23,3 +23,40 @@ export function hasDuplicateInvoiceNumber(
       normalizeInvoiceNumber(record.invoiceNumber) === candidate,
   );
 }
+
+export type InvoiceNumberSource = "suggested" | "manual" | "existing";
+
+export function getInvoiceNumberSuggestionUpdate(
+  currentNumber: string,
+  nextNumber: string,
+  source: InvoiceNumberSource,
+  wasDuplicate = false,
+) {
+  const next = normalizeInvoiceNumber(nextNumber);
+  if (source !== "suggested" || !next || normalizeInvoiceNumber(currentNumber) === next) {
+    return null;
+  }
+
+  const current = normalizeInvoiceNumber(currentNumber);
+  return {
+    invoiceNumber: next,
+    message: current
+      ? wasDuplicate
+        ? `${current} was just taken, switched to ${next}.`
+        : `Invoice number suggestion updated to ${next}.`
+      : null,
+  };
+}
+
+export function isDuplicateInvoiceNumberError(error: unknown): boolean {
+  if (error instanceof Error) {
+    return /DUPLICATE_INVOICE_NUMBER|23505|duplicate key/i.test(error.message);
+  }
+  if (typeof error !== "object" || error === null) return false;
+  const value = error as { code?: unknown; message?: unknown };
+  return (
+    value.code === "23505" ||
+    (typeof value.message === "string" &&
+      /DUPLICATE_INVOICE_NUMBER|duplicate key/i.test(value.message))
+  );
+}

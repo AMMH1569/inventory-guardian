@@ -1,10 +1,10 @@
 import { deductInventory, reverseInventory } from "@/lib/invoice-maker/inventory.functions";
 import { hasInventoryLines, normalizeItem, type Invoice } from "@/lib/invoice-maker/invoice-pdf";
+import { buildInventoryDeductionLines } from "@/lib/invoice-maker/invoice-product-lines";
 import { parseSafeNumber } from "@/lib/safe-number";
 
 export type SyncResult =
-  | { ok: true; invoice: Invoice }
-  | { ok: false; error: string; invoice?: Invoice };
+  { ok: true; invoice: Invoice } | { ok: false; error: string; invoice?: Invoice };
 
 /** Stable reference for the invoice's whole lifecycle — never regenerated. */
 export function ensureReference(invoice: Invoice): string {
@@ -12,22 +12,17 @@ export function ensureReference(invoice: Invoice): string {
 }
 
 function buildLines(invoice: Invoice) {
-  const linked = invoice.items.filter((i) => !!i.inventoryProductId);
-  return linked.map((i) => {
-    const it = normalizeItem(i);
-    return {
-      product_id: i.inventoryProductId!,
-      quantity: it.quantity,
-      unit_price: it.rate,
-      currency: invoice.currency,
-    };
+  return buildInventoryDeductionLines({
+    ...invoice,
+    items: invoice.items.map(normalizeItem),
   });
 }
 
 /** Lines that have text/quantity but no inventory product selected. */
 export function unlinkedLineCount(invoice: Invoice) {
   return invoice.items.filter(
-    (i) => !i.inventoryProductId && (i.description?.trim() || (parseSafeNumber(i.quantity) ?? 0) > 0)
+    (i) =>
+      !i.inventoryProductId && (i.description?.trim() || (parseSafeNumber(i.quantity) ?? 0) > 0),
   ).length;
 }
 
@@ -39,7 +34,7 @@ export function unlinkedLineCount(invoice: Invoice) {
  */
 export async function syncInvoiceInventory(
   invoice: Invoice,
-  opts: { isEdit: boolean }
+  opts: { isEdit: boolean },
 ): Promise<SyncResult> {
   if (!hasInventoryLines(invoice)) return { ok: true, invoice };
 
@@ -98,8 +93,7 @@ export async function syncInvoiceInventory(
     if (opts.isEdit && invoice.inventoryDeducted) {
       return {
         ok: false,
-        error:
-          `${res?.error ?? "Inventory deduction failed."} Stock was returned, but the edited invoice is not synchronized. Retry the save to reconcile it.`,
+        error: `${res?.error ?? "Inventory deduction failed."} Stock was returned, but the edited invoice is not synchronized. Retry the save to reconcile it.`,
         invoice: {
           ...invoice,
           inventoryReference: reference,
