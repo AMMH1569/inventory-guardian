@@ -192,6 +192,14 @@
   padding: 6mm !important;
 }
 
+.invoice-paper-five-items .invoice-paper-footer {
+  position: absolute;
+  right: 64px;
+  bottom: 64px;
+  left: 64px;
+  margin-top: 0 !important;
+}
+
 .invoice-paper-compact .invoice-paper-header {
   margin-bottom: 16px !important;
 }

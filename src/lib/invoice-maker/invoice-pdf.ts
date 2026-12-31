@@ -323,8 +323,8 @@ export async function generateInvoicePdf(node: HTMLElement, invoice: Invoice) {
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const bounds = node.getBoundingClientRect();
-  const width = Math.max(node.scrollWidth, Math.ceil(bounds.width));
-  const height = Math.max(node.scrollHeight, Math.ceil(bounds.height));
+  const width = Math.ceil(bounds.width);
+  const height = Math.ceil(bounds.height);
   if (!width || !height) throw new Error("The invoice has no content to export.");
 
   const canvas = await html2canvas(node, {
@@ -401,8 +401,8 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
   const { default: html2canvas } = await import("html2canvas-pro");
   await waitForInvoiceAssets(node);
   const bounds = node.getBoundingClientRect();
-  const width = Math.max(node.scrollWidth, Math.ceil(bounds.width));
-  const height = Math.max(node.scrollHeight, Math.ceil(bounds.height));
+  const width = Math.ceil(bounds.width);
+  const height = Math.ceil(bounds.height);
   if (!width || !height) throw new Error("The invoice has no content to export.");
 
   const baseName = `Invoice-${invoice.invoiceNumber || "draft"}`;
@@ -521,6 +521,10 @@ function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number)
 }
 
 async function waitForInvoiceAssets(node: HTMLElement) {
+  const serifFonts = await document.fonts.load('600 48px "Lora"', node.textContent ?? "");
+  if (!serifFonts.length || serifFonts.some((font) => font.status !== "loaded")) {
+    throw new Error("Could not load the invoice serif font.");
+  }
   await document.fonts.ready;
   await Promise.all(
     Array.from(node.querySelectorAll("img")).map(async (image) => {

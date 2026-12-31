@@ -1,4 +1,4 @@
-import { forwardRef } from "react";
+import { forwardRef, type CSSProperties } from "react";
 import {
   computeTotals,
   calculateLineTotal,
@@ -13,6 +13,11 @@ import { INVOICE_BRAND_BLUE, type InvoiceSettings } from "@/lib/invoice-maker/in
 
 export const PAPER_W = 800;
 export const PAPER_H = Math.round(PAPER_W * 1.414);
+const invoiceSerifStyle: CSSProperties = {
+  fontFamily: '"Lora", Georgia, serif',
+  fontVariantNumeric: "oldstyle-nums",
+  fontFeatureSettings: '"onum"',
+};
 
 /** Renders a YYYY-MM-DD value as DD/MM/YYYY without any timezone shifting. */
 export function formatDate(dateStr?: string) {
@@ -59,11 +64,16 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
     <div
       ref={ref}
       className={`invoice-paper relative flex flex-col bg-white p-16 text-slate-900 ${
-        invoice.items.length >= 6 ? "invoice-paper-compact" : ""
+        invoice.items.length === 5
+          ? "invoice-paper-five-items"
+          : invoice.items.length >= 6
+            ? "invoice-paper-compact"
+            : ""
       }`}
       style={{
         width: PAPER_W,
-        ...(mode === "preview" ? { height: PAPER_H } : { minHeight: PAPER_H }),
+        height: PAPER_H,
+        overflow: "hidden",
         border: `6px solid ${INVOICE_BRAND_BLUE}`,
         boxSizing: "border-box",
         padding: 64,
@@ -106,7 +116,10 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
             >
               From
             </p>
-            <h3 className="mt-1 break-words py-0.5 font-serif text-xl font-semibold leading-normal">
+            <h3
+              className="mt-1 break-words py-0.5 text-xl font-semibold leading-normal"
+              style={invoiceSerifStyle}
+            >
               {invoice.fromName || "Your Company"}
             </h3>
             {invoice.fromDetails && (
@@ -117,7 +130,9 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
           </div>
         </div>
         <div className="shrink-0 text-right" style={{ flexShrink: 0, textAlign: "right" }}>
-          <h2 className="py-1 font-serif text-5xl font-semibold leading-none">Invoice</h2>
+          <h2 className="py-1 text-5xl font-semibold leading-none" style={invoiceSerifStyle}>
+            Invoice
+          </h2>
           <div className="mt-2 space-y-1">
             <p className="text-xs text-slate-500">Number</p>
             <p className="text-sm font-bold">{invoice.invoiceNumber || "—"}</p>
@@ -222,7 +237,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
                   {formatMoneyValue(it.rate, invoice.currency)}
                 </td>
                 <td
-                  className="py-4 text-center align-top text-sm text-slate-500"
+                  className="py-4 text-center align-top text-sm tabular-nums text-slate-500"
                   style={{ padding: 16, textAlign: "center", verticalAlign: "top" }}
                 >
                   {formatQuantity(it.quantity)} {it.unit}
@@ -295,7 +310,14 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
               <span className="whitespace-nowrap text-xs font-bold uppercase tracking-widest">
                 Total {code}
               </span>
-              <span className="ml-auto basis-full whitespace-nowrap text-right font-serif text-2xl font-semibold tabular-nums">
+              <span
+                className="ml-auto basis-full whitespace-nowrap text-right text-2xl font-semibold"
+                style={{
+                  ...invoiceSerifStyle,
+                  fontVariantNumeric: "oldstyle-nums tabular-nums",
+                  fontFeatureSettings: '"onum" "tnum"',
+                }}
+              >
                 {formatMoney(totals.currencyTotals[code], code)}
               </span>
             </div>
