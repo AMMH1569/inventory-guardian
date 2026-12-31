@@ -63,6 +63,8 @@ const deductSchema = z.object({
   meta: z.object({
     invoice_date: z.string(),
     customer: z.string(),
+    staff_code: z.string(),
+    payment_status: z.enum(["PAID", "UNPAID"]),
   }),
 });
 
@@ -82,13 +84,25 @@ export const deductInventory = createServerFn({ method: "POST" })
 export const reverseInventory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) =>
-    z.object({ invoice_reference: z.string().min(1) }).parse(data)
+    z
+      .object({
+        invoice_reference: z.string().min(1),
+        meta: z
+          .object({
+            invoice_date: z.string(),
+            customer: z.string(),
+            staff_code: z.string(),
+            payment_status: z.enum(["PAID", "UNPAID"]),
+          })
+          .optional(),
+      })
+      .parse(data),
   )
   .handler(async ({ data, context }) => {
     await requireInvoiceStaffOrAdmin(context);
     try {
       const { reverseStock } = await server();
-      return await reverseStock(data.invoice_reference);
+      return await reverseStock(data.invoice_reference, data.meta);
     } catch (error) {
       return handleInventoryError(error);
     }

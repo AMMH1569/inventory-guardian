@@ -871,7 +871,7 @@ export type Database = {
         Args: { _business_type: string }
         Returns: number
       }
-      reverse_invoice_deduction: { Args: { _reference: string }; Returns: Json }
+      reverse_invoice_deduction: { Args: { _meta: Json; _reference: string }; Returns: Json }
       run_automatic_backup: {
         Args: Record<PropertyKey, never>
         Returns: undefined

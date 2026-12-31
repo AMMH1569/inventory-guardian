@@ -18,6 +18,15 @@ function buildLines(invoice: Invoice) {
   });
 }
 
+function buildInvoiceMeta(invoice: Invoice) {
+  return {
+    invoice_date: invoice.date,
+    customer: invoice.toName ?? "",
+    staff_code: invoice.staffCode ?? "",
+    payment_status: invoice.paymentStatus === "paid" ? "PAID" : "UNPAID",
+  };
+}
+
 /** Lines that have text/quantity but no inventory product selected. */
 export function unlinkedLineCount(invoice: Invoice) {
   return invoice.items.filter(
@@ -75,7 +84,9 @@ export async function syncInvoiceInventory(
   if (lines.length === 0) return { ok: true, invoice };
 
   if (opts.isEdit && invoice.inventoryDeducted) {
-    const rev: any = await reverseInventory({ data: { invoice_reference: reference } });
+    const rev: any = await reverseInventory({
+      data: { invoice_reference: reference, meta: buildInvoiceMeta(invoice) },
+    });
     if (!rev?.ok) {
       return { ok: false, error: rev?.error ?? "Could not update inventory. Please try again." };
     }
@@ -85,7 +96,7 @@ export async function syncInvoiceInventory(
     data: {
       invoice_reference: reference,
       lines,
-      meta: { invoice_date: invoice.date, customer: invoice.toName ?? "" },
+      meta: buildInvoiceMeta(invoice),
     },
   });
 
@@ -122,7 +133,10 @@ export async function syncInvoiceInventory(
 export async function reverseInvoiceInventory(invoice: Invoice): Promise<SyncResult> {
   if (!invoice.inventoryDeducted || !invoice.inventoryReference) return { ok: true, invoice };
   const res: any = await reverseInventory({
-    data: { invoice_reference: invoice.inventoryReference },
+    data: {
+      invoice_reference: invoice.inventoryReference,
+      meta: buildInvoiceMeta(invoice),
+    },
   });
   if (!res?.ok) {
     return { ok: false, error: res?.error ?? "Could not return stock to inventory." };

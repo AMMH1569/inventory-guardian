@@ -132,7 +132,7 @@ function HistoryPage() {
   const movements = useQuery({
     queryKey: ["history"],
     queryFn: async () => {
-      const [movementsRes, profilesRes] = await Promise.all([
+      const [movementsRes, profilesRes, invoiceHistoryRes] = await Promise.all([
         supabase
           .from("stock_movements")
           .select("*, products(name, sku, unit, category:categories(name)), shops(name)")
@@ -140,12 +140,29 @@ function HistoryPage() {
           .order("created_at", { ascending: false })
           .limit(2000),
         supabase.from("profiles").select("id, email, full_name"),
+        supabase.from("invoice_history").select("invoice_data"),
       ]);
       if (movementsRes.error) throw movementsRes.error;
       if (profilesRes.error) throw profilesRes.error;
+      if (invoiceHistoryRes.error) throw invoiceHistoryRes.error;
       const byId = new Map((profilesRes.data ?? []).map((p) => [p.id, p]));
+      const paymentByReference = new Map<string, "PAID" | "UNPAID">();
+      for (const { invoice_data: invoiceData } of invoiceHistoryRes.data ?? []) {
+        if (typeof invoiceData !== "object" || invoiceData === null || Array.isArray(invoiceData))
+          continue;
+        const reference = invoiceData["inventoryReference"];
+        if (typeof reference !== "string" || !reference) continue;
+        paymentByReference.set(
+          reference,
+          invoiceData["paymentStatus"] === "paid" ? "PAID" : "UNPAID",
+        );
+      }
       return (movementsRes.data ?? []).map((m) => ({
         ...m,
+        payment_status:
+          m.source === "invoice" && m.source_reference
+            ? (paymentByReference.get(m.source_reference) ?? m.payment_status)
+            : m.payment_status,
         profiles: m.created_by ? (byId.get(m.created_by) ?? null) : null,
       }));
     },

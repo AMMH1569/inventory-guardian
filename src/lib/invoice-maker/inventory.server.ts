@@ -167,7 +167,12 @@ export type DeductLine = {
 export async function deductStock(payload: {
   invoice_reference: string;
   lines: DeductLine[];
-  meta: { invoice_date: string; customer: string };
+  meta: {
+    invoice_date: string;
+    customer: string;
+    staff_code: string;
+    payment_status: "PAID" | "UNPAID";
+  };
 }): Promise<InventoryResult<{ idempotent?: boolean }>> {
   const r = await signedRequest("/api/public/inventory/deduct", "POST", payload);
   const common = handleCommon(r);
@@ -181,8 +186,17 @@ export async function deductStock(payload: {
 
 export async function reverseStock(
   invoice_reference: string,
+  meta?: {
+    invoice_date: string;
+    customer: string;
+    staff_code: string;
+    payment_status: "PAID" | "UNPAID";
+  },
 ): Promise<InventoryResult<{ idempotent?: boolean; total_quantity?: number }>> {
-  const r = await signedRequest("/api/public/inventory/reverse", "POST", { invoice_reference });
+  const r = await signedRequest("/api/public/inventory/reverse", "POST", {
+    invoice_reference,
+    ...(meta ? { meta } : {}),
+  });
   const common = handleCommon(r);
   if (common) return common;
   const res = r as { status: number; json: unknown };
@@ -190,8 +204,7 @@ export async function reverseStock(
     return responseFailure(res.json, "REVERSE_FAILED", "Inventory reversal failed.", res.status);
   }
   const rawTotalQuantity = res.json["total_quantity"];
-  const isNoOp =
-    res.json["status"] === "not_found" || res.json["idempotent"] === true;
+  const isNoOp = res.json["status"] === "not_found" || res.json["idempotent"] === true;
   const totalQuantity =
     rawTotalQuantity === null || rawTotalQuantity === undefined
       ? isNoOp
