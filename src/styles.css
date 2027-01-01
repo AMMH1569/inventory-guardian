@@ -287,8 +287,11 @@
 
   #invoice-print-root .invoice-paper {
     padding: 8mm !important;
+    min-height: 297mm !important;
     height: auto !important;
     overflow: visible !important;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
   }
 
   #invoice-print-root .invoice-paper-header {
@@ -385,7 +388,7 @@
     width: 100% !important;
     max-width: none !important;
     box-sizing: border-box !important;
-    min-height: 0 !important;
+    min-height: 297mm !important;
     height: auto !important;
     box-shadow: none !important;
     padding: 12mm !important;

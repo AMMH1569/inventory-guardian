@@ -66,6 +66,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       }`}
       style={{
         width: PAPER_W,
+        minHeight: PAPER_H,
         height: "auto",
         overflow: "visible",
         border: `6px solid ${INVOICE_BRAND_BLUE}`,
