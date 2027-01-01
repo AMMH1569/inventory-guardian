@@ -192,12 +192,15 @@
   padding: 6mm !important;
 }
 
-.invoice-paper-five-items .invoice-paper-footer {
-  position: absolute;
-  right: 64px;
-  bottom: 64px;
-  left: 64px;
-  margin-top: 0 !important;
+.invoice-paper-footer {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.invoice-paper-footer > div,
+.invoice-payment-block {
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .invoice-paper-compact .invoice-paper-header {
@@ -284,6 +287,8 @@
 
   #invoice-print-root .invoice-paper {
     padding: 8mm !important;
+    height: auto !important;
+    overflow: visible !important;
   }
 
   #invoice-print-root .invoice-paper-header {

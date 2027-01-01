@@ -792,7 +792,6 @@ function HistoryPage() {
             ref={invoicePdfRef}
             invoice={invoiceToDownload.invoice}
             settings={invoiceSettings}
-            mode="print"
           />
         </div>
       ) : null}

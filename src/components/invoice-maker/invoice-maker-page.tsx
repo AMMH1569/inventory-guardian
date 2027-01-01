@@ -1771,7 +1771,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
       {/* Hidden paper used to generate PDFs for history records */}
       {dlRecord && (
         <div className="invoice-print-root no-print" aria-hidden>
-          <InvoicePaper ref={dlRef} invoice={dlRecord.invoice} settings={settings} mode="print" />
+          <InvoicePaper ref={dlRef} invoice={dlRecord.invoice} settings={settings} />
         </div>
       )}
 
@@ -1790,7 +1790,7 @@ export function InvoiceMakerPage({ businessType }: { businessType: InvoiceBusine
 
       {/* Off-screen full-length paper used for PDF export and printing */}
       <div id="invoice-print-root" className="invoice-print-root">
-        <InvoicePaper ref={printRef} invoice={invoice} settings={settings} mode="print" />
+        <InvoicePaper ref={printRef} invoice={invoice} settings={settings} />
       </div>
 
       {isAdminQuery.data ? (
@@ -2011,17 +2011,25 @@ function InvoicePreview({
   downloadDisabled: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const paperRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
+  const [paperHeight, setPaperHeight] = useState(PAPER_H);
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
-    const update = () => setScale(Math.min(1, el.clientWidth / PAPER_W));
-    update();
-    const containerObserver = new ResizeObserver(update);
+    const paper = paperRef.current;
+    if (!el || !paper) return;
+    const updateScale = () => setScale(Math.min(1, el.clientWidth / PAPER_W));
+    const updateHeight = () => setPaperHeight(paper.offsetHeight);
+    updateScale();
+    updateHeight();
+    const containerObserver = new ResizeObserver(updateScale);
+    const paperObserver = new ResizeObserver(updateHeight);
     containerObserver.observe(el);
+    paperObserver.observe(paper);
     return () => {
       containerObserver.disconnect();
+      paperObserver.disconnect();
     };
   }, []);
 
@@ -2040,14 +2048,14 @@ function InvoicePreview({
         </Button>
       </div>
 
-      <div className="rounded-2xl shadow-2xl" style={{ height: PAPER_H * scale }}>
+      <div className="rounded-2xl shadow-2xl" style={{ height: paperHeight * scale }}>
         <div style={{ transform: `scale(${scale})`, transformOrigin: "top left" }}>
-          <InvoicePaper invoice={invoice} settings={settings} mode="preview" />
+          <InvoicePaper ref={paperRef} invoice={invoice} settings={settings} />
         </div>
       </div>
 
       <p className="mt-4 text-center text-xs text-preview-foreground/60">
-        PDFs and saved images fit on one A4 page. Long invoices may appear smaller.
+        Long invoices continue onto additional A4 pages.
       </p>
     </div>
   );

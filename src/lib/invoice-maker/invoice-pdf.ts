@@ -1,5 +1,6 @@
 import jsPDF from "jspdf";
 import { parseSafeNumber } from "@/lib/safe-number";
+import { paginateInvoiceHeight, type InvoicePageSlice } from "./invoice-pagination";
 import { DEFAULT_UNIT, isUnit, LEGACY_INVOICE_DEFAULT_UNIT, UNITS, type Unit } from "./units.ts";
 
 export { DEFAULT_UNIT, isUnit, UNITS } from "@/lib/invoice-maker/units";
@@ -308,7 +309,7 @@ export function computeTotals(invoice: Invoice) {
 
 /**
  * The PDF is produced by rasterising the rendered invoice paper (the exact
- * same DOM used for the live preview and the print view) into an A4 page.
+ * same DOM used for the live preview and the print view) into A4 pages.
  *
  * This is what guarantees correct Myanmar Unicode rendering: the browser's
  * own text-shaping engine (with the Noto Sans Myanmar webfont) lays out the
@@ -339,18 +340,41 @@ export async function generateInvoicePdf(node: HTMLElement, invoice: Invoice) {
   });
 
   try {
-    const blob = await canvasToBlob(canvas, "image/jpeg", 0.92);
-    const scale = Math.min(pageW / canvas.width, pageH / canvas.height);
-    const imageWidth = canvas.width * scale;
-    const imageHeight = canvas.height * scale;
-    doc.addImage(
-      new Uint8Array(await blob.arrayBuffer()),
-      "JPEG",
-      (pageW - imageWidth) / 2,
-      (pageH - imageHeight) / 2,
-      imageWidth,
-      imageHeight,
-    );
+    const slices = measureInvoicePages(node, width, height, pageW, pageH);
+    if (slices.length === 1) {
+      const blob = await canvasToBlob(canvas, "image/jpeg", 0.92);
+      const scale = Math.min(pageW / canvas.width, pageH / canvas.height);
+      const imageWidth = canvas.width * scale;
+      const imageHeight = canvas.height * scale;
+      doc.addImage(
+        new Uint8Array(await blob.arrayBuffer()),
+        "JPEG",
+        (pageW - imageWidth) / 2,
+        (pageH - imageHeight) / 2,
+        imageWidth,
+        imageHeight,
+      );
+    } else {
+      const pixelSlices = toCanvasPixelSlices(canvas, width, slices);
+      for (const [index, pixelSlice] of pixelSlices.entries()) {
+        const pageCanvas = copyCanvasSlice(canvas, pixelSlice.start, pixelSlice.end);
+        try {
+          const blob = await canvasToBlob(pageCanvas, "image/jpeg", 0.92);
+          if (index > 0) doc.addPage();
+          doc.addImage(
+            new Uint8Array(await blob.arrayBuffer()),
+            "JPEG",
+            0,
+            0,
+            pageW,
+            (pageW * pageCanvas.height) / pageCanvas.width,
+          );
+        } finally {
+          pageCanvas.width = 0;
+          pageCanvas.height = 0;
+        }
+      }
+    }
   } finally {
     canvas.width = 0;
     canvas.height = 0;
@@ -422,45 +446,56 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
     throw new Error("Could not capture the invoice content.");
   }
 
-  const pageCanvas = document.createElement("canvas");
-  pageCanvas.width = contentCanvas.width;
-  pageCanvas.height = Math.round((pageCanvas.width * 297) / 210);
-  const context = pageCanvas.getContext("2d");
-  if (!context) {
-    contentCanvas.width = 0;
-    contentCanvas.height = 0;
-    pageCanvas.width = 0;
-    pageCanvas.height = 0;
-    throw new Error("Could not prepare the A4 invoice image.");
-  }
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
-  const scale = Math.min(
-    pageCanvas.width / contentCanvas.width,
-    pageCanvas.height / contentCanvas.height,
-  );
-  const imageWidth = contentCanvas.width * scale;
-  const imageHeight = contentCanvas.height * scale;
-  context.drawImage(
-    contentCanvas,
-    (pageCanvas.width - imageWidth) / 2,
-    (pageCanvas.height - imageHeight) / 2,
-    imageWidth,
-    imageHeight,
-  );
-
-  let blob: Blob;
+  const pages: File[] = [];
   try {
-    blob = await canvasToBlob(pageCanvas, "image/png");
+    const pageSlices = measureInvoicePages(node, width, height, 210, 297);
+    const pixelSlices = toCanvasPixelSlices(contentCanvas, width, pageSlices);
+    for (const [index, pixelSlice] of pixelSlices.entries()) {
+      const contentPage = copyCanvasSlice(contentCanvas, pixelSlice.start, pixelSlice.end);
+      const pageCanvas = document.createElement("canvas");
+      pageCanvas.width = contentCanvas.width;
+      pageCanvas.height = Math.round((pageCanvas.width * 297) / 210);
+      try {
+        const context = pageCanvas.getContext("2d");
+        if (!context) throw new Error("Could not prepare an A4 invoice image.");
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+
+        if (pixelSlices.length === 1) {
+          const scale = Math.min(
+            pageCanvas.width / contentPage.width,
+            pageCanvas.height / contentPage.height,
+          );
+          const imageWidth = contentPage.width * scale;
+          const imageHeight = contentPage.height * scale;
+          context.drawImage(
+            contentPage,
+            (pageCanvas.width - imageWidth) / 2,
+            (pageCanvas.height - imageHeight) / 2,
+            imageWidth,
+            imageHeight,
+          );
+        } else {
+          context.drawImage(contentPage, 0, 0);
+        }
+
+        const blob = await canvasToBlob(pageCanvas, "image/png");
+        const suffix =
+          pixelSlices.length === 1 ? "" : `-page-${String(index + 1).padStart(3, "0")}`;
+        pages.push(new File([blob], `${baseName}${suffix}.png`, { type: "image/png" }));
+      } finally {
+        contentPage.width = 0;
+        contentPage.height = 0;
+        pageCanvas.width = 0;
+        pageCanvas.height = 0;
+      }
+    }
   } finally {
     contentCanvas.width = 0;
     contentCanvas.height = 0;
-    pageCanvas.width = 0;
-    pageCanvas.height = 0;
   }
 
-  const pages = [new File([blob], `${baseName}.png`, { type: "image/png" })];
-  const pageCount = 1;
+  const pageCount = pages.length;
 
   if (isMobileDevice()) {
     // A website cannot silently write to iOS Photos or every Android Gallery.
@@ -498,6 +533,54 @@ export async function generateInvoiceImage(node: HTMLElement, invoice: Invoice) 
   if (!page) throw new Error("Could not generate the invoice image.");
   downloadBlob(page, page.name);
   return { pageCount, format: "png", action: "downloaded" } satisfies InvoiceImageExportResult;
+}
+
+function measureInvoicePages(
+  node: HTMLElement,
+  width: number,
+  height: number,
+  pageWidth: number,
+  pageHeight: number,
+): InvoicePageSlice[] {
+  const nodeTop = node.getBoundingClientRect().top;
+  const safeBreaks = Array.from(
+    node.querySelectorAll(".invoice-paper-row, .invoice-paper-totals, .invoice-paper-footer"),
+  ).map((element) => element.getBoundingClientRect().bottom - nodeTop);
+  const footer = node.querySelector(".invoice-paper-footer");
+  const footerRect = footer?.getBoundingClientRect();
+  const keepTogether = footerRect
+    ? [{ start: footerRect.top - nodeTop, end: footerRect.bottom - nodeTop }]
+    : [];
+  safeBreaks.push(height);
+  return paginateInvoiceHeight(height, (width * pageHeight) / pageWidth, safeBreaks, keepTogether);
+}
+
+function toCanvasPixelSlices(canvas: HTMLCanvasElement, width: number, slices: InvoicePageSlice[]) {
+  const pixelsPerCssPixel = canvas.width / width;
+  let start = 0;
+  return slices.map((slice, index) => {
+    const end =
+      index === slices.length - 1
+        ? canvas.height
+        : Math.min(canvas.height, Math.round(slice.end * pixelsPerCssPixel));
+    const pixelSlice = { start, end };
+    start = end;
+    return pixelSlice;
+  });
+}
+
+function copyCanvasSlice(canvas: HTMLCanvasElement, start: number, end: number) {
+  const slice = document.createElement("canvas");
+  slice.width = canvas.width;
+  slice.height = end - start;
+  const context = slice.getContext("2d");
+  if (!context) {
+    slice.width = 0;
+    slice.height = 0;
+    throw new Error("Could not prepare an invoice page.");
+  }
+  context.drawImage(canvas, 0, start, canvas.width, slice.height, 0, 0, slice.width, slice.height);
+  return slice;
 }
 
 export function isMobileDevice(

@@ -33,8 +33,6 @@ export function formatDate(dateStr?: string) {
 type Props = {
   invoice: Invoice;
   settings: InvoiceSettings;
-  /** Preview uses one A4 page; print content can grow before fitting to the page. */
-  mode?: "preview" | "print";
 };
 
 /**
@@ -42,7 +40,7 @@ type Props = {
  * the print view — so all three always look identical.
  */
 export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePaper(
-  { invoice: raw, settings, mode = "preview" },
+  { invoice: raw, settings },
   ref,
 ) {
   const invoice = normalizeInvoice(raw);
@@ -64,16 +62,12 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
     <div
       ref={ref}
       className={`invoice-paper relative flex flex-col bg-white p-16 text-slate-900 ${
-        invoice.items.length === 5
-          ? "invoice-paper-five-items"
-          : invoice.items.length >= 6
-            ? "invoice-paper-compact"
-            : ""
+        invoice.items.length >= 6 ? "invoice-paper-compact" : ""
       }`}
       style={{
         width: PAPER_W,
-        height: PAPER_H,
-        overflow: "hidden",
+        height: "auto",
+        overflow: "visible",
         border: `6px solid ${INVOICE_BRAND_BLUE}`,
         boxSizing: "border-box",
         padding: 64,
@@ -195,10 +189,7 @@ export const InvoicePaper = forwardRef<HTMLDivElement, Props>(function InvoicePa
       </div>
 
       {/* Line items */}
-      <div
-        className={mode === "preview" ? "flex-1" : "flex-none"}
-        style={{ flex: mode === "preview" ? "1 1 0%" : "0 0 auto" }}
-      >
+      <div className="flex-none">
         <table
           className="w-full table-fixed text-left"
           style={{ width: "100%", tableLayout: "fixed" }}
